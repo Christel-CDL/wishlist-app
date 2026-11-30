@@ -1,0 +1,34 @@
+# Projet Docker Compose « wishlist » du VPS Hostinger.
+# Projet SÉPARÉ des autres (root, app-constats, scd-pieces) : le déployer ou le supprimer ne les touche pas.
+# Ne jamais le nommer « root » : un projet de même nom remplacerait l'existant.
+# Se branche sur le réseau root_default pour que Traefik serve le HTTPS.
+#
+# hPanel → VPS → Docker Manager → projet « wishlist » → coller ce fichier, renseigner les variables, Déployer.
+# Les secrets ne sont jamais écrits ici : ils sont saisis comme variables du projet dans hPanel.
+services:
+  wishlist-api:
+    image: ghcr.io/christel-cdl/wishlist:latest   # image construite par GitHub Actions (voir docs/DEPLOIEMENT.md)
+    restart: always
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      TRUST_PROXY: "1"
+    volumes:
+      - wishlist-data:/data                       # base SQLite : NE PAS supprimer ce volume
+    networks:
+      - root_default
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=root_default"
+      - "traefik.http.routers.wishlist.rule=Host(`wishlist.expertform.fr`)"
+      - "traefik.http.routers.wishlist.entrypoints=web,websecure"
+      - "traefik.http.routers.wishlist.tls=true"
+      - "traefik.http.routers.wishlist.tls.certresolver=mytlschallenge"
+      - "traefik.http.services.wishlist.loadbalancer.server.port=3000"
+
+volumes:
+  wishlist-data:
+
+networks:
+  root_default:
+    external: true

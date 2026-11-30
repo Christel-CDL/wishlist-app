@@ -1,0 +1,15 @@
+{
+  "name": "wishlist-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API de la Wishlist : liste partageable par lien, « déjà pris » sans doublon.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test tests/",
+    "liste": "node src/outils.js"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
