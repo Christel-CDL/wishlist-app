@@ -3,9 +3,9 @@
 window.WISHLIST_CONFIG = {
   ownerEmail: "eloise.guerci@gmail.com",
   firebase: {
-    apiKey: "REMPLACE",
+    apiKey: "AIzaSyCMhL63ECrjWybP325A7G9TbQMBUN_EeI8",
     authDomain: "wishlist-86b22.firebaseapp.com",
     projectId: "wishlist-86b22",
-    appId: "REMPLACE"
+    appId: "1:285008516279:web:d3265cba2719ed851d2932"
   }
 };
