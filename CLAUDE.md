@@ -18,7 +18,7 @@ Brief pour les sessions Claude Code. Lire en premier.
 
 ## État (branche `claude/changes`)
 - Fait : schéma, `GET /sante`, `GET /api/listes/:jeton`, `POST /api/listes/:jeton/envies/:id/prendre` (un seul cochage par envie, 409 sinon), outil `src/outils.js` pour créer une liste, tests `node --test`, compose hPanel, guide de déploiement.
-- **Non vérifié à l'exécution** : Node n'est pas installé sur la machine de développement. Premier test à faire : `npm test` puis déploiement de test.
+- Vérifié le 30/11/2026 sur le Mac de Christel (Node 26.13.1) : `npm test` (3 tests réussis) et essai réel de toutes les routes (santé, lecture, cochage 201 puis 409, JSON invalide 400). La production tourne en Node 24 : la CI le confirmera.
 - À faire : authentification propriétaire (lien magique par e-mail), CRUD envies et sections, « reçu », temps réel (SSE), workflow GitHub Actions vers GHCR, front qui appelle l'API, sauvegardes.
 
 ## Décisions ouvertes (à valider avec Christel)
