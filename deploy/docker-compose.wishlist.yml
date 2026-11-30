@@ -1,27 +1,19 @@
-# Projet Docker Compose « wishlist » du VPS Hostinger.
-# Projet SÉPARÉ des autres (root, app-constats, scd-pieces) : le déployer ou le supprimer ne les touche pas.
-# Ne jamais le nommer « root » : un projet de même nom remplacerait l'existant.
-# Se branche sur le réseau root_default pour que Traefik serve le HTTPS.
-#
-# hPanel → VPS → Docker Manager → projet « wishlist » → coller ce fichier, renseigner les variables, Déployer.
-# Les secrets ne sont jamais écrits ici : ils sont saisis comme variables du projet dans hPanel.
 services:
   wishlist-api:
-    image: ghcr.io/christel-cdl/wishlist:latest   # image construite par GitHub Actions (voir docs/DEPLOIEMENT.md)
+    image: ghcr.io/christel-cdl/wishlist:cb5a28261a7df4fdf3eaefab8ef08e1139bc2890
     restart: always
     environment:
       NODE_ENV: production
       DATA_DIR: /data
       TRUST_PROXY: "1"
       APP_URL: https://wishlist.expertform.fr
-      MAIL_FROM: wishlist@expertform.fr              # domaine expertform.fr vérifié chez Brevo
+      MAIL_FROM: wishlist@expertform.fr
       MAIL_FROM_NOM: Wishlist
-      EMAIL_QUOTA_JOUR: "50"                        # Brevo est partagé (300/jour au total avec Constats, PENA, SCD)
-      # Variables à saisir dans hPanel (jamais ici) :
-      COMPTES_AUTORISES: ${COMPTES_AUTORISES}        # adresses autorisées à se connecter, séparées par des virgules
-      BREVO_API_KEY: ${BREVO_API_KEY}                # clé API Brevo dédiée « Wishlist – envoi »
+      EMAIL_QUOTA_JOUR: "50"
+      COMPTES_AUTORISES: ${COMPTES_AUTORISES}
+      BREVO_API_KEY: ${BREVO_API_KEY}
     volumes:
-      - wishlist-data:/data                       # base SQLite : NE PAS supprimer ce volume
+      - wishlist-data:/data
     networks:
       - root_default
     labels:
