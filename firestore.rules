@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == "REMPLACE-par-ton-adresse-gmail@gmail.com";
+    }
+
+    // Les envies, sections et l'ordre : tout le monde lit, seule la propriétaire écrit.
+    match /wishes/{id}   { allow read: if true; allow write: if isOwner(); }
+    match /sections/{id} { allow read: if true; allow write: if isOwner(); }
+    match /prefs/{id}    { allow read: if true; allow write: if isOwner(); }
+
+    // « Déjà pris en cadeau » : tout le monde peut cocher et décocher.
+    match /taken/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['at']) && request.resource.data.at is number;
+      allow delete: if true;
+    }
+  }
+}

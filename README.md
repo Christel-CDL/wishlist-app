@@ -1,40 +1,55 @@
 # Wishlist de Noël
 
-Page web d'une seule fichier (`wishlist.html`) pour gérer une liste de Noël. Conçue comme un artefact Claude (`claude.ai`), elle dépend des capacités d'exécution de Claude pour enregistrer les données.
+Application web installable (PWA) pour gérer une liste de Noël et la partager avec ses proches.
 
-## Fonctionnalités
-- Sections par défaut : Déco, Mode, Beauté, Maison. Sections personnalisées, création et suppression.
-- Réorganisation des sections (flèches haut/bas).
-- Envies : nom, lien cliquable (nom déduit du lien si vide), commentaire, prix, niveau d'envie de 1 à 3 étoiles.
-- Photo par envie, avec reconnaissance du produit par l'IA (`sample` avec images).
-- Modification et suppression d'une envie, bouton « + » dans chaque section.
-- Filtres : catégorie (contrôle segmenté), envie (étoiles) et prix (menus déroulants).
-- Compte à rebours jusqu'au 25 décembre et budget total.
-- Case « Déjà pris en cadeau » pour les personnes avec qui la liste est partagée.
-- Thème clair et sombre, adapté au téléphone.
+- **Toi (propriétaire)** : tu te connectes avec ton compte Google, puis tu ajoutes, modifies, supprimes et réorganises tes envies et tes sections.
+- **Tes proches** : ils ouvrent le lien, sans compte, voient la liste et cochent « Déjà pris en cadeau ».
+- Fonctions : sections (Déco, Mode, Beauté, Maison + sections perso), lien cliquable, commentaire, prix, 1 à 3 étoiles, filtres, budget, compte à rebours, thème clair et sombre.
+- Pas de photos dans cette version.
 
-## Modèle de données (capacité `db`)
+## Structure
+| Fichier | Rôle |
+|---|---|
+| `index.html` | Toute l'app (HTML, CSS, JavaScript) |
+| `config.js` | Ta configuration Firebase et ton adresse e-mail propriétaire |
+| `firestore.rules` | Règles de sécurité de la base de données |
+| `manifest.webmanifest`, `sw.js`, `icon*.png`, `apple-touch-icon.png` | Installation sur téléphone |
+| `claude-artifact/wishlist.html` | Ancienne version qui ne tourne que dans claude.ai (archive) |
+
+## Mise en route
+
+### 1. Créer le projet Firebase (gratuit)
+1. Va sur https://console.firebase.google.com et clique sur **Ajouter un projet** (tu peux refuser Google Analytics).
+2. **Build → Firestore Database → Créer une base de données**, en mode production, région `eur3` (Europe).
+3. **Build → Authentication → Commencer**, puis active le fournisseur **Google**.
+4. **Paramètres du projet (roue dentée) → Vos applications → icône Web `</>`** : enregistre l'app et copie l'objet `firebaseConfig`.
+
+### 2. Renseigner `config.js`
+Remplace les valeurs `REMPLACE…` par celles de ton `firebaseConfig` (`apiKey`, `authDomain`, `projectId`, `appId`) et mets ton adresse Gmail dans `ownerEmail`. Ces clés ne sont pas secrètes : la protection vient des règles.
+
+### 3. Publier les règles de sécurité
+Dans **Firestore Database → Règles**, colle le contenu de `firestore.rules` en remplaçant l'adresse par la tienne, puis clique sur **Publier**. Sans cette étape, personne ne peut écrire.
+
+### 4. Héberger sur Vercel (gratuit)
+1. Sur https://vercel.com, connecte-toi avec GitHub, puis **Add New → Project** et importe le dépôt `wishlist`.
+2. Laisse les réglages par défaut (pas de build, dossier racine) et clique sur **Deploy**.
+3. Dans Firebase, **Authentication → Paramètres → Domaines autorisés**, ajoute le domaine Vercel obtenu (`xxx.vercel.app`). Sans cela, la connexion Google échoue.
+
+### 5. Installer sur le téléphone
+- **iPhone (Safari)** : bouton Partager, puis **Sur l'écran d'accueil**.
+- **Android (Chrome)** : menu ⋮, puis **Installer l'application**.
+
+Envoie ensuite le lien à tes proches : ils n'ont rien à installer pour cocher.
+
+## Données (Firestore)
 | Chemin | Contenu |
 |---|---|
-| `wishes/<id>` | `{ section, text, price, link, level, note?, img?, at }` |
+| `wishes/<id>` | `{ section, text, price, link, level, note?, at }` |
 | `sections/<id>` | `{ name, at }` (sections personnalisées) |
-| `taken/<id>` | `{ at }` (envie déjà prise, l'id est celui de l'envie) |
+| `taken/<id>` | `{ at }` (l'id est celui de l'envie) |
 | `prefs/order` | `{ order: [clés de sections] }` |
-| `prefs/migration` | `{ done, at }` (copie unique depuis l'ancien espace privé) |
 
-Règles d'accès : lecture pour tout le monde, écriture réservée aux éditeurs (`admin`), sauf `taken` qui est ouvert aux contributeurs (`interact`).
-
-```json
-{"db":{"rules":[{"path":"","read":"view","write":"admin"},{"path":"taken","read":"view","write":"interact"}]},"user":{},"assets":{},"sample":{"images":true}}
-```
-
-## Partage
-- Le propriétaire et les éditeurs voient tous les contrôles de modification.
-- Les autres personnes voient la liste en lecture seule. Le niveau Contributeur est nécessaire pour cocher « Déjà pris en cadeau ».
-- Le menu Partager de claude.ai n'est pas disponible avec l'offre gratuite. Il faut un abonnement payant.
-
-## Notes techniques
-- JavaScript pur, sans bibliothèque. Polices : Bricolage Grotesque et Inter (Google Fonts).
-- Les photos sont réduites à 900 px (JPEG) avant l'envoi. Les identifiants d'images sont servis depuis `/_blob/<id>`.
-- Titre de la page : « Wishlist de Noë Eloïse ».
-- Les capacités `db`, `user`, `assets` et `sample` n'existent que dans claude.ai. Ouverte hors de claude.ai, la page affiche un message au lieu de la liste.
+## À savoir
+- Le lien est public : toute personne qui l'a peut lire la liste et cocher des cases. Ne l'envoie qu'à tes proches.
+- Tu vois aussi quelles envies sont cochées.
+- Tes envies saisies dans la version claude.ai ne sont pas copiées automatiquement.

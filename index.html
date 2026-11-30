@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1F4B3A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wishlist">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Wishlist de Noël</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+  /* Layout: une colonne. Catégories en segmenté + deux boutons de filtre, puis les sections (étoiles, nom, lien, commentaire, prix, « déjà pris »). Mode lecture pour les personnes avec qui la liste est partagée. */
+  :root {
+    --bg: #F4F7F5;
+    --surface: #FFFFFF;
+    --ink: #14211B;
+    --muted: #5B6B63;
+    --line: #DCE4DF;
+    --accent: #B3243B;
+    --accent-ink: #FFFFFF;
+    --pine: #1F4B3A;
+    --on-pine: #FFFFFF;
+    --pine-soft: #DDEBE4;
+    --font-display: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E1613; --surface: #16221D; --ink: #E8F0EB; --muted: #96A69D; --line: #263530;
+      --accent: #F0788B; --accent-ink: #1B0A0E; --pine: #6CC19B; --on-pine: #0E1613; --pine-soft: #1D3329;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E1613; --surface: #16221D; --ink: #E8F0EB; --muted: #96A69D; --line: #263530;
+    --accent: #F0788B; --accent-ink: #1B0A0E; --pine: #6CC19B; --on-pine: #0E1613; --pine-soft: #1D3329;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-body); font-size: 16px; line-height: 1.45;
+    margin: 0;
+    padding-block: max(24px, env(safe-area-inset-top, 0px)) max(48px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  /* Lecture seule : les contrôles de modification n'apparaissent que pour la personne qui gère la liste. */
+  body.ro .plus, body.ro .arrows, body.ro .secdel, body.ro .itemact, body.ro #adder { display: none !important; }
+  main { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  header { display: flex; flex-direction: column; gap: 14px; padding-bottom: 4px; }
+  h1 {
+    font-family: var(--font-display); font-weight: 700; font-size: clamp(2rem, 8vw, 2.75rem);
+    line-height: 1.05; margin: 0; letter-spacing: -0.02em; text-wrap: balance;
+  }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.9rem; }
+  .meta strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .filters { display: flex; flex-direction: column; gap: 12px; }
+  .frow { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .flabel { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .seg {
+    display: flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; overflow-x: auto; scrollbar-width: none; max-width: 100%;
+  }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button {
+    flex: 1 0 auto; font: inherit; font-size: 0.88rem; font-weight: 500; white-space: nowrap;
+    padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .seg button.on { background: var(--pine); color: var(--on-pine); }
+  .seg button:focus-visible { outline-offset: -2px; }
+  .fsum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; font-size: 0.88rem; color: var(--muted); }
+  .fbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .menu { position: relative; }
+  .fbtn {
+    font: inherit; font-size: 0.88rem; font-weight: 500; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .fbtn .fk { color: var(--muted); }
+  .fbtn.active { border-color: var(--pine); }
+  .fbtn.active .fv { color: var(--pine); font-weight: 600; }
+  .panel {
+    position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; min-width: 190px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); display: flex; flex-direction: column;
+  }
+  .menu:last-child .panel { left: auto; right: 0; }
+  .panel button {
+    font: inherit; font-size: 0.92rem; text-align: left; color: var(--ink); background: transparent;
+    border: 0; border-radius: 8px; padding: 10px 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px;
+  }
+  .panel button:hover { background: var(--bg); }
+  .panel button.on { color: var(--pine); font-weight: 600; }
+  .panel button.on::after { content: "✓"; }
+
+  #sections { display: flex; flex-direction: column; gap: 20px; }
+  section {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+  .sec-right { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+  .arrows { display: flex; gap: 2px; }
+  h2 { font-family: var(--font-display); font-size: 1.4rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .sec-meta { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+  .linkbtn {
+    font: inherit; font-size: 0.82rem; color: var(--muted); background: none; border: 0; padding: 4px 0;
+    cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+  }
+  .linkbtn:hover, .linkbtn.armed { color: var(--accent); }
+
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+  li:first-child { border-top: 0; }
+  .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .name { display: block; }
+  .comment { display: block; margin-top: 2px; color: var(--muted); font-size: 0.88rem; font-style: italic; }
+  a.name { color: var(--ink); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+  a.name:hover { text-decoration-color: var(--accent); }
+  li.taken .name { color: var(--muted); text-decoration: line-through; }
+  .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 3px; font-size: 0.78rem; color: var(--muted); }
+  .tags a { color: var(--pine); font-weight: 500; text-decoration: none; padding: 4px 0; }
+  .tags a:hover { text-decoration: underline; }
+  .stars { letter-spacing: 1px; font-size: 0.9rem; white-space: nowrap; }
+  .stars .on { color: var(--accent); }
+  .stars .off { color: var(--muted); opacity: .35; }
+  .take { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; cursor: pointer; font-size: 0.82rem; }
+  .take input { width: 18px; height: 18px; margin: 0; accent-color: var(--pine); cursor: pointer; }
+  li.taken .take { color: var(--pine); font-weight: 600; }
+  .takenpill { border: 1px solid var(--pine); color: var(--pine); border-radius: 999px; padding: 1px 8px; font-weight: 600; }
+  .price { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .del {
+    flex: none; width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent;
+    color: var(--muted); font-size: 1.25rem; line-height: 1; cursor: pointer;
+  }
+  .del:hover:not(:disabled) { color: var(--accent); background: var(--bg); }
+  .del:disabled { opacity: .3; cursor: default; }
+  .del.edit { font-size: 1.05rem; }
+  li.editing { flex-direction: column; align-items: stretch; }
+  .plus {
+    flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 0;
+    background: var(--accent); color: var(--accent-ink); font-size: 1.4rem; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .plus[aria-expanded="true"] { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .empty { color: var(--muted); font-size: 0.92rem; margin: 0; padding: 4px 0 2px; }
+
+  form { display: flex; flex-wrap: wrap; gap: 8px; }
+  form input[type="text"], form input[type="number"] {
+    font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; min-width: 0;
+  }
+  form input[type="text"] { flex: 1 1 100%; }
+  form input[type="number"] { flex: 0 1 96px; width: 96px; }
+  form select {
+    font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; min-width: 0; flex: 1 1 150px;
+  }
+  form input::placeholder { color: var(--muted); opacity: .8; }
+  .formnote { flex: 1 1 100%; margin: 0; font-size: 0.85rem; color: var(--muted); }
+  button.add {
+    font: inherit; font-weight: 600; color: var(--accent-ink); background: var(--accent);
+    border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+  }
+  button.add:disabled { opacity: .6; cursor: default; }
+  button.ghost {
+    font: inherit; font-weight: 500; color: var(--ink); background: transparent;
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; cursor: pointer;
+  }
+  button.ghost:disabled { opacity: .6; cursor: default; }
+  button.small { padding: 8px 12px; font-size: 0.9rem; }
+  button.newsec {
+    width: 100%; font: inherit; font-weight: 600; color: var(--pine); background: transparent;
+    border: 1.5px dashed var(--pine); border-radius: 14px; padding: 14px 16px; cursor: pointer;
+  }
+  button.newsec:hover { background: var(--pine-soft); }
+  #secform { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .note { color: var(--muted); font-size: 0.82rem; margin: 0; }
+</style>
+</head>
+<body>
+
+<main>
+  <header>
+    <h1>Wishlist de Noël</h1>
+    <div class="meta">
+      <span><strong id="days">–</strong> avant le 25 décembre</span>
+      <span><strong id="count">0</strong> envies</span>
+      <span>Budget : <strong id="total">0 €</strong></span>
+    </div>
+    <p class="note" id="status" role="status"></p>
+    <button type="button" class="linkbtn" id="auth" hidden></button>
+  </header>
+
+  <div class="filters">
+    <div class="frow"><span class="flabel">Catégorie</span><div class="seg" id="flt-cat" role="group" aria-label="Filtrer par catégorie"></div></div>
+    <div class="fbtns">
+      <div class="menu" id="m-lvl">
+        <button type="button" class="fbtn" aria-haspopup="true" aria-expanded="false"><span class="fk">Envie</span><span class="fv">Toutes</span><span aria-hidden="true">▾</span></button>
+        <div class="panel" hidden></div>
+      </div>
+      <div class="menu" id="m-price">
+        <button type="button" class="fbtn" aria-haspopup="true" aria-expanded="false"><span class="fk">Prix</span><span class="fv">Tous</span><span aria-hidden="true">▾</span></button>
+        <div class="panel" hidden></div>
+      </div>
+    </div>
+    <p class="fsum" id="fsum" hidden><span id="fsumtxt"></span><button type="button" class="linkbtn" id="freset">Réinitialiser les filtres</button></p>
+  </div>
+
+  <div id="sections"></div>
+  <div id="adder">
+    <button type="button" class="newsec" id="newsec">+ Nouvelle section</button>
+    <form id="secform" hidden>
+      <input type="text" id="secname" maxlength="30" placeholder="Nom de la section (ex. Livres)" aria-label="Nom de la nouvelle section">
+      <button type="submit" class="add">Créer</button>
+      <button type="button" class="ghost" id="seccancel">Annuler</button>
+    </form>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+(function () {
+  document.body.classList.add("ro"); // lecture seule tant qu'on ne sait pas qui regarde la page
+
+  var DEFAULTS = [
+    { key: "deco", name: "Déco" },
+    { key: "mode", name: "Mode" },
+    { key: "beaute", name: "Beauté" },
+    { key: "maison", name: "Maison" }
+  ];
+  var STAR_OPTS = [["1", "★☆☆"], ["2", "★★☆"], ["3", "★★★"]];
+  var LVL_OPTS = [["0", "Toutes"]].concat(STAR_OPTS);
+  var PRICE_OPTS = [["all", "Tous"], ["lt25", "Moins de 25 €"], ["mid", "25 à 100 €"], ["gt100", "Plus de 100 €"], ["none", "Sans prix"]];
+
+  var custom = [];   // sections créées : { key, name, at }
+  var order = [];    // ordre choisi des sections (liste de clés)
+  var items = [];
+  var taken = {};    // id d'envie -> true quand quelqu'un a coché « déjà pris »
+  var takeable = false; // la personne peut cocher « déjà pris »
+  var store = null;  // { add, update, remove, addSection, removeSection, setOrder, setTaken }
+  var refs = {};
+  var editing = null; // { id, li } : envie en cours de modification
+  var filt = { cat: "all", lvl: "0", price: "all" };
+
+  function $(id) { return document.getElementById(id); }
+  function allSections() {
+    var base = DEFAULTS.concat(custom.map(function (c) { return { key: c.key, name: c.name, custom: true }; }));
+    if (!order.length) return base;
+    return base.map(function (s, i) { return { s: s, i: i, o: order.indexOf(s.key) }; })
+      .sort(function (a, b) {
+        var ao = a.o < 0 ? 1e6 + a.i : a.o, bo = b.o < 0 ? 1e6 + b.i : b.o;
+        return ao - bo;
+      })
+      .map(function (x) { return x.s; });
+  }
+  function eur(n) {
+    return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(n);
+  }
+  function normLink(v) {
+    v = (v || "").trim();
+    if (!v) return "";
+    return /^https?:\/\//i.test(v) ? v.replace(/^http:\/\//i, "https://") : "https://" + v;
+  }
+
+  // Filtres
+  function passLvl(it) { return filt.lvl === "0" || String(it.level || 1) === filt.lvl; }
+  function passPrice(it) {
+    var f = filt.price;
+    if (f === "all") return true;
+    var p = typeof it.price === "number" ? it.price : null;
+    if (f === "none") return p === null;
+    if (p === null) return false;
+    if (f === "lt25") return p < 25;
+    if (f === "mid") return p >= 25 && p <= 100;
+    if (f === "gt100") return p > 100;
+    return true;
+  }
+  function buildSeg(el, key, opts) {
+    var sig = JSON.stringify(opts);
+    if (el._sig !== sig) {
+      el._sig = sig; el.textContent = "";
+      opts.forEach(function (o) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = o[1]; b.dataset.v = o[0];
+        b.addEventListener("click", function () { filt[key] = o[0]; render(); });
+        el.appendChild(b);
+      });
+    }
+    Array.prototype.forEach.call(el.children, function (b) {
+      var on = b.dataset.v === filt[key];
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.classList.toggle("on", on);
+    });
+  }
+  function closeMenus() {
+    Array.prototype.forEach.call(document.querySelectorAll(".menu"), function (m) {
+      m.querySelector(".panel").hidden = true;
+      m.querySelector(".fbtn").setAttribute("aria-expanded", "false");
+    });
+  }
+  function buildMenu(id, key, opts) {
+    var m = $(id), btn = m.querySelector(".fbtn"), panel = m.querySelector(".panel");
+    if (!m._built) {
+      m._built = true;
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var wasClosed = panel.hidden;
+        closeMenus();
+        if (wasClosed) { panel.hidden = false; btn.setAttribute("aria-expanded", "true"); }
+      });
+      opts.forEach(function (o) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = o[1]; b.dataset.v = o[0];
+        b.setAttribute("role", "menuitemradio");
+        b.addEventListener("click", function (e) { e.stopPropagation(); filt[key] = o[0]; closeMenus(); render(); btn.focus(); });
+        panel.appendChild(b);
+      });
+    }
+    Array.prototype.forEach.call(panel.children, function (b) {
+      var on = b.dataset.v === filt[key];
+      b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    var sel = opts.filter(function (o) { return o[0] === filt[key]; })[0];
+    btn.querySelector(".fv").textContent = sel ? sel[1] : "";
+    btn.classList.toggle("active", key === "lvl" ? filt.lvl !== "0" : filt.price !== "all");
+  }
+
+  // Déduit un nom lisible depuis l'adresse (le texte du chemin), sans ouvrir la page.
+  function nameFromLink(u) {
+    if (!u) return "";
+    var url; try { url = new URL(u); } catch (e) { return ""; }
+    var host = url.hostname.replace(/^www\./, "");
+    var skip = /^(dp|gp|p|product|products|produit|produits|item|items|pd|fr|en|shop|collections|catalogue|article|articles|c|s|ref)$/i;
+    var best = "", bestN = 0;
+    url.pathname.split("/").forEach(function (seg) {
+      if (!seg) return;
+      var d = seg; try { d = decodeURIComponent(seg); } catch (e) {}
+      d = d.replace(/\.(html?|php|aspx?)$/i, "");
+      var words = d.split(/[-_+\s]+/).filter(function (w) {
+        return w && !/^\d+$/.test(w) && !(w.length >= 8 && /\d/.test(w)) && !/^[a-z]?\d{5,}/i.test(w);
+      });
+      if (words.length === 1 && skip.test(words[0])) return;
+      if (words.length > bestN) { best = words.join(" "); bestN = words.length; }
+    });
+    if (!best) return host;
+    return best.charAt(0).toUpperCase() + best.slice(1);
+  }
+
+  function moveSection(key, dir) {
+    var keys = allSections().map(function (s) { return s.key; });
+    var i = keys.indexOf(key), j = i + dir;
+    if (i < 0 || j < 0 || j >= keys.length || !store) return;
+    var tmp = keys[i]; keys[i] = keys[j]; keys[j] = tmp;
+    store.setOrder(keys);
+  }
+
+  function buildEditRow(it) {
+    var row = document.createElement("li"); row.className = "editing";
+    var f = document.createElement("form");
+    var l = document.createElement("input"); l.type = "text"; l.value = it.link || ""; l.placeholder = "Lien du produit"; l.maxLength = 500; l.inputMode = "url"; l.autocapitalize = "off"; l.setAttribute("aria-label", "Lien du produit");
+    var t = document.createElement("input"); t.type = "text"; t.value = it.text || ""; t.placeholder = "Nom du produit"; t.maxLength = 120; t.setAttribute("aria-label", "Nom du produit");
+    var cmt = document.createElement("input"); cmt.type = "text"; cmt.value = it.note || ""; cmt.placeholder = "Petit commentaire (taille, couleur…)"; cmt.maxLength = 140; cmt.setAttribute("aria-label", "Commentaire");
+    var lv = document.createElement("select"); lv.setAttribute("aria-label", "Niveau d’envie");
+    STAR_OPTS.forEach(function (o) {
+      var op = document.createElement("option"); op.value = o[0]; op.textContent = o[1]; lv.appendChild(op);
+    });
+    lv.value = String(it.level || 1);
+    var p = document.createElement("input"); p.type = "number"; p.value = typeof it.price === "number" ? String(it.price) : ""; p.placeholder = "Prix €"; p.min = "0"; p.step = "0.01"; p.inputMode = "decimal"; p.setAttribute("aria-label", "Prix en euros");
+    var sv = document.createElement("button"); sv.type = "submit"; sv.className = "add"; sv.textContent = "Enregistrer";
+    var cx = document.createElement("button"); cx.type = "button"; cx.className = "ghost"; cx.textContent = "Annuler";
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var link = normLink(l.value);
+      var text = (t.value.trim() || nameFromLink(link)).slice(0, 120);
+      if (!text) { t.focus(); return; }
+      var price = p.value === "" ? null : Math.max(0, parseFloat(p.value) || 0);
+      if (store) store.update(it.id, { text: text, link: link, note: cmt.value.trim().slice(0, 140), level: parseInt(lv.value, 10) || 1, price: price });
+      editing = null; render();
+    });
+    cx.addEventListener("click", function () { editing = null; render(); });
+    f.appendChild(l); f.appendChild(t); f.appendChild(cmt); f.appendChild(lv); f.appendChild(p); f.appendChild(sv); f.appendChild(cx);
+    row.appendChild(f);
+    return row;
+  }
+
+  function buildSection(s) {
+    var root = $("sections");
+    var sec = document.createElement("section");
+    var head = document.createElement("div"); head.className = "sec-head";
+    var h = document.createElement("h2"); h.textContent = s.name;
+    var right = document.createElement("div"); right.className = "sec-right";
+    var meta = document.createElement("span"); meta.className = "sec-meta";
+    right.appendChild(meta);
+    if (s.custom) {
+      var delSec = document.createElement("button"); delSec.type = "button"; delSec.className = "linkbtn secdel";
+      delSec.textContent = "Supprimer la section";
+      var armedTimer = null;
+      delSec.addEventListener("click", function () {
+        if (!store) return;
+        if (!delSec.classList.contains("armed")) {
+          var n = items.filter(function (i) { return i.section === s.key; }).length;
+          delSec.classList.add("armed");
+          delSec.textContent = n ? "Confirmer (" + n + (n > 1 ? " envies seront supprimées)" : " envie sera supprimée)") : "Confirmer la suppression";
+          armedTimer = setTimeout(function () { delSec.classList.remove("armed"); delSec.textContent = "Supprimer la section"; }, 4000);
+        } else {
+          clearTimeout(armedTimer);
+          store.removeSection(s.key);
+        }
+      });
+      right.appendChild(delSec);
+    }
+    var arrows = document.createElement("span"); arrows.className = "arrows";
+    var up = document.createElement("button"); up.type = "button"; up.className = "del edit"; up.textContent = "↑";
+    up.setAttribute("aria-label", "Monter la section " + s.name);
+    up.addEventListener("click", function () { moveSection(s.key, -1); });
+    var down = document.createElement("button"); down.type = "button"; down.className = "del edit"; down.textContent = "↓";
+    down.setAttribute("aria-label", "Descendre la section " + s.name);
+    down.addEventListener("click", function () { moveSection(s.key, 1); });
+    arrows.appendChild(up); arrows.appendChild(down); right.appendChild(arrows);
+    var plus = document.createElement("button"); plus.type = "button"; plus.className = "plus"; plus.textContent = "+";
+    plus.setAttribute("aria-label", "Ajouter une envie dans " + s.name); plus.setAttribute("aria-expanded", "false");
+    right.appendChild(plus);
+    function closeForm() {
+      form.hidden = true; plus.textContent = "+"; plus.setAttribute("aria-expanded", "false");
+      plus.setAttribute("aria-label", "Ajouter une envie dans " + s.name);
+    }
+    plus.addEventListener("click", function () {
+      if (form.hidden) {
+        form.hidden = false; plus.textContent = "×"; plus.setAttribute("aria-expanded", "true");
+        plus.setAttribute("aria-label", "Fermer le formulaire"); l.focus();
+      } else { closeForm(); }
+    });
+    head.appendChild(h); head.appendChild(right);
+    var ul = document.createElement("ul");
+
+    var form = document.createElement("form"); form.hidden = true;
+    var l = document.createElement("input"); l.type = "text"; l.id = "l-" + s.key; l.placeholder = "Colle le lien du produit"; l.maxLength = 500; l.inputMode = "url"; l.autocapitalize = "off"; l.setAttribute("aria-label", "Lien du produit");
+    var t = document.createElement("input"); t.type = "text"; t.id = "t-" + s.key; t.placeholder = "Nom du produit (déduit du lien si vide)"; t.maxLength = 120; t.setAttribute("aria-label", "Nouvelle envie dans " + s.name);
+    var cmt = document.createElement("input"); cmt.type = "text"; cmt.id = "c-" + s.key; cmt.placeholder = "Petit commentaire (taille, couleur…)"; cmt.maxLength = 140; cmt.setAttribute("aria-label", "Commentaire");
+    var lv = document.createElement("select"); lv.id = "lv-" + s.key; lv.setAttribute("aria-label", "Niveau d’envie");
+    STAR_OPTS.forEach(function (o) {
+      var op = document.createElement("option"); op.value = o[0]; op.textContent = o[1]; if (o[0] === "2") op.selected = true; lv.appendChild(op);
+    });
+    var p = document.createElement("input"); p.type = "number"; p.id = "p-" + s.key; p.placeholder = "Prix €"; p.min = "0"; p.step = "0.01"; p.inputMode = "decimal"; p.setAttribute("aria-label", "Prix en euros");
+    var b = document.createElement("button"); b.type = "submit"; b.className = "add"; b.textContent = "Ajouter";
+
+    t.addEventListener("input", function () { t.dataset.manual = t.value ? "1" : ""; });
+    l.addEventListener("input", function () { if (!t.dataset.manual) t.value = nameFromLink(normLink(l.value)); });
+    var note = document.createElement("p"); note.className = "formnote"; note.setAttribute("role", "status"); note.hidden = true;
+    function setNote(msg) { note.textContent = msg || ""; note.hidden = !msg; }
+    function resetForm() { t.dataset.manual = ""; t.value = ""; l.value = ""; cmt.value = ""; p.value = ""; lv.value = "2"; setNote(""); }
+
+    form.appendChild(l); form.appendChild(t); form.appendChild(cmt); form.appendChild(note);
+    var cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "ghost"; cancel.textContent = "Annuler";
+    cancel.addEventListener("click", function () { resetForm(); closeForm(); });
+    form.appendChild(lv); form.appendChild(p); form.appendChild(b); form.appendChild(cancel);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var link = normLink(l.value);
+      var text = (t.value.trim() || nameFromLink(link)).slice(0, 120);
+      if (!text || !store) {
+        if (!text) { setNote("Ajoute un nom ou un lien."); t.focus(); }
+        return;
+      }
+      var price = p.value === "" ? null : Math.max(0, parseFloat(p.value) || 0);
+      var level = parseInt(lv.value, 10) || 2;
+      var o = { section: s.key, text: text, price: price, link: link, level: level, at: Date.now() };
+      var cm = cmt.value.trim(); if (cm) o.note = cm.slice(0, 140);
+      store.add(o);
+      resetForm(); closeForm();
+    });
+
+    sec.appendChild(head); sec.appendChild(ul); sec.appendChild(form);
+    root.appendChild(sec);
+    refs[s.key] = { el: sec, title: h, ul: ul, meta: meta, up: up, down: down };
+  }
+
+  function syncSections() {
+    var secs = allSections();
+    var keys = secs.map(function (s) { return s.key; });
+    Object.keys(refs).forEach(function (k) {
+      if (keys.indexOf(k) < 0) { refs[k].el.remove(); delete refs[k]; }
+    });
+    secs.forEach(function (s) {
+      if (!refs[s.key]) buildSection(s);
+      else if (refs[s.key].title.textContent !== s.name) refs[s.key].title.textContent = s.name;
+    });
+    var root = $("sections");
+    var want = secs.map(function (s) { return refs[s.key].el; });
+    var same = want.every(function (el, i) { return root.children[i] === el; });
+    if (!same) want.forEach(function (el) { root.appendChild(el); });
+  }
+
+  function render() {
+    if (editing && !items.some(function (i) { return i.id === editing.id; })) editing = null;
+    var secs = allSections();
+    var keys = secs.map(function (s) { return s.key; });
+    if (filt.cat !== "all" && keys.indexOf(filt.cat) < 0) filt.cat = "all";
+    buildSeg($("flt-cat"), "cat", [["all", "Toutes"]].concat(secs.map(function (s) { return [s.key, s.name]; })));
+    buildMenu("m-lvl", "lvl", LVL_OPTS);
+    buildMenu("m-price", "price", PRICE_OPTS);
+    var filtering = filt.lvl !== "0" || filt.price !== "all";
+    var anyFilter = filtering || filt.cat !== "all";
+
+    var total = 0, n = 0, fcount = 0, ftotal = 0;
+    secs.forEach(function (s, idx) {
+      var r = refs[s.key]; if (!r) return;
+      var list = items.filter(function (i) { return i.section === s.key; })
+        .sort(function (a, b) { return (b.level || 1) - (a.level || 1) || (a.at || 0) - (b.at || 0); });
+      var shown = list.filter(function (it) { return passLvl(it) && passPrice(it); });
+      var catOK = filt.cat === "all" || filt.cat === s.key;
+      r.el.hidden = !(catOK && (!filtering || shown.length > 0 || filt.cat !== "all"));
+      r.up.disabled = idx === 0; r.down.disabled = idx === secs.length - 1;
+
+      r.ul.textContent = "";
+      if (!shown.length) {
+        var li0 = document.createElement("li");
+        var em = document.createElement("p"); em.className = "empty";
+        em.textContent = list.length ? "Aucune envie ne correspond aux filtres." : (document.body.classList.contains("ro") ? "Rien ici pour l’instant." : "Rien ici pour l’instant. Touche + pour ajouter une première idée.");
+        li0.appendChild(em); r.ul.appendChild(li0);
+      }
+      var sub = 0, gsub = 0;
+      list.forEach(function (it) { if (typeof it.price === "number") gsub += it.price; });
+      shown.forEach(function (it) {
+        if (typeof it.price === "number") sub += it.price;
+        if (editing && editing.id === it.id) {
+          if (!editing.li) editing.li = buildEditRow(it);
+          r.ul.appendChild(editing.li);
+          return;
+        }
+        var tk = !!taken[it.id];
+        var li = document.createElement("li"); if (tk) li.className = "taken";
+        var tx = document.createElement("span"); tx.className = "txt";
+        var hasLink = typeof it.link === "string" && it.link.indexOf("https://") === 0;
+        var nm = document.createElement(hasLink ? "a" : "span"); nm.className = "name"; nm.textContent = it.text;
+        if (hasLink) { nm.href = it.link; nm.target = "_blank"; nm.rel = "noopener noreferrer"; }
+        tx.appendChild(nm);
+        if (typeof it.note === "string" && it.note) {
+          var cn = document.createElement("span"); cn.className = "comment"; cn.textContent = it.note;
+          tx.appendChild(cn);
+        }
+        var tags = document.createElement("span"); tags.className = "tags";
+        var lvl = it.level || 1;
+        lvl = Math.min(3, Math.max(1, lvl));
+        var badge = document.createElement("span"); badge.className = "stars"; badge.setAttribute("role", "img");
+        badge.setAttribute("aria-label", lvl + (lvl > 1 ? " étoiles" : " étoile") + " sur 3");
+        var starOn = document.createElement("span"); starOn.className = "on"; starOn.textContent = "★★★".slice(0, lvl);
+        var starOff = document.createElement("span"); starOff.className = "off"; starOff.textContent = "★★★".slice(0, 3 - lvl);
+        badge.appendChild(starOn); badge.appendChild(starOff);
+        tags.appendChild(badge);
+        if (hasLink) {
+          var host = ""; try { host = new URL(it.link).hostname.replace(/^www\./, ""); } catch (e) {}
+          if (host) {
+            var hs = document.createElement("a"); hs.href = it.link; hs.target = "_blank"; hs.rel = "noopener noreferrer";
+            hs.textContent = host + " ↗"; hs.setAttribute("aria-label", "Ouvrir le lien : " + host);
+            tags.appendChild(hs);
+          }
+        }
+        if (takeable) {
+          var lab = document.createElement("label"); lab.className = "take";
+          var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = tk;
+          cb.addEventListener("change", function () { if (store) store.setTaken(it.id, cb.checked); });
+          lab.appendChild(cb); lab.appendChild(document.createTextNode("Déjà pris en cadeau"));
+          tags.appendChild(lab);
+        } else if (tk) {
+          var pill = document.createElement("span"); pill.className = "takenpill"; pill.textContent = "Déjà pris";
+          tags.appendChild(pill);
+        }
+        tx.appendChild(tags);
+        li.appendChild(tx);
+        if (typeof it.price === "number") {
+          var pr = document.createElement("span"); pr.className = "price"; pr.textContent = eur(it.price);
+          li.appendChild(pr);
+        }
+        var ed = document.createElement("button"); ed.type = "button"; ed.className = "del edit itemact"; ed.textContent = "✎";
+        ed.setAttribute("aria-label", "Modifier « " + it.text + " »");
+        ed.addEventListener("click", function () {
+          editing = { id: it.id, li: null }; render();
+          var first = editing && editing.li && editing.li.querySelector("input"); if (first) first.focus();
+        });
+        li.appendChild(ed);
+        var del = document.createElement("button"); del.type = "button"; del.className = "del itemact"; del.textContent = "×";
+        del.setAttribute("aria-label", "Supprimer « " + it.text + " »");
+        del.addEventListener("click", function () { if (store) store.remove(it.id); });
+        li.appendChild(del);
+        r.ul.appendChild(li);
+      });
+      var filtered = filtering && shown.length !== list.length;
+      r.meta.textContent = list.length
+        ? ((filtered ? shown.length + " sur " + list.length : String(list.length)) + (list.length > 1 ? " envies" : " envie") + (sub ? " · " + eur(sub) : ""))
+        : "";
+      total += gsub; n += list.length;
+      if (catOK) { fcount += shown.length; ftotal += sub; }
+    });
+    $("count").textContent = n;
+    $("total").textContent = eur(total);
+
+    $("fsum").hidden = !anyFilter;
+    $("fsumtxt").textContent = fcount
+      ? fcount + (fcount > 1 ? " envies affichées" : " envie affichée") + (ftotal ? " · " + eur(ftotal) : "")
+      : "Aucune envie ne correspond.";
+  }
+
+  function countdown() {
+    var now = new Date();
+    var y = now.getFullYear();
+    var xmas = new Date(y, 11, 25);
+    var today = new Date(y, now.getMonth(), now.getDate());
+    if (today > xmas) xmas = new Date(y + 1, 11, 25);
+    var n = Math.round((xmas - today) / 86400000);
+    $("days").textContent = n === 0 ? "Aujourd’hui" : n + (n > 1 ? " jours" : " jour");
+  }
+
+  function wireStatic() {
+    var btn = $("newsec"), form = $("secform"), input = $("secname");
+    btn.addEventListener("click", function () { btn.hidden = true; form.hidden = false; input.focus(); });
+    $("seccancel").addEventListener("click", function () { form.hidden = true; btn.hidden = false; input.value = ""; });
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var name = input.value.trim();
+      if (!name || !store) { input.focus(); return; }
+      store.addSection(name.slice(0, 30));
+      input.value = ""; form.hidden = true; btn.hidden = false;
+    });
+    $("freset").addEventListener("click", function () { filt = { cat: "all", lvl: "0", price: "all" }; render(); });
+    document.addEventListener("click", closeMenus);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenus(); });
+  }
+
+  var DEMO_MSG = "Configuration Firebase manquante : renseigne config.js (voir le README).";
+
+  async function init() {
+    syncSections(); wireStatic(); countdown(); render();
+    var cfg = window.WISHLIST_CONFIG;
+    if (!cfg || !cfg.firebase || /^REMPLACE/.test(cfg.firebase.apiKey || "") || typeof firebase === "undefined") {
+      $("status").textContent = DEMO_MSG; return;
+    }
+    try {
+      firebase.initializeApp(cfg.firebase);
+      var auth = firebase.auth(), fs = firebase.firestore();
+      var ownerEmail = String(cfg.ownerEmail || "").toLowerCase();
+      var wcol = fs.collection("wishes"), scol = fs.collection("sections"), tcol = fs.collection("taken");
+      var ocol = fs.doc("prefs/order");
+      var isEditor = false;
+      takeable = true;
+
+      store = {
+        add: function (o) { wcol.add(o).catch(fail); },
+        update: function (id, o) { wcol.doc(id).update(o).catch(fail); },
+        remove: function (id) { wcol.doc(id).delete().catch(fail); tcol.doc(id).delete().catch(function () {}); },
+        addSection: function (name) { scol.add({ name: name, at: Date.now() }).catch(fail); },
+        removeSection: function (key) {
+          items.filter(function (i) { return i.section === key; }).forEach(function (i) {
+            wcol.doc(i.id).delete().catch(fail); tcol.doc(i.id).delete().catch(function () {});
+          });
+          scol.doc(key).delete().catch(fail);
+        },
+        setOrder: function (keys) {
+          order = keys; syncSections(); render();
+          ocol.set({ order: keys }).catch(fail);
+        },
+        setTaken: function (id, on) {
+          if (on) taken[id] = true; else delete taken[id];
+          render();
+          var req = on ? tcol.doc(id).set({ at: Date.now() }) : tcol.doc(id).delete();
+          req.catch(function () {
+            if (on) delete taken[id]; else taken[id] = true;
+            $("status").textContent = "Impossible d’enregistrer pour l’instant. Réessaie dans un moment.";
+            render();
+          });
+        }
+      };
+      function fail() { $("status").textContent = "Modification refusée. Connecte-toi avec le compte propriétaire."; }
+
+      var authBtn = $("auth");
+      authBtn.hidden = false;
+      authBtn.addEventListener("click", function () {
+        if (auth.currentUser) { auth.signOut(); return; }
+        auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(function (e) {
+          if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) {
+            auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider());
+          }
+        });
+      });
+      auth.onAuthStateChanged(function (u) {
+        isEditor = !!(u && u.email && u.emailVerified && u.email.toLowerCase() === ownerEmail);
+        document.body.classList.toggle("ro", !isEditor);
+        authBtn.textContent = u ? "Se déconnecter" : "Propriétaire : me connecter";
+        $("status").textContent = isEditor
+          ? "Tu gères cette liste. Les personnes qui ont le lien voient les envies et peuvent cocher « Déjà pris en cadeau »."
+          : (u ? "Ce compte n’est pas propriétaire de la liste. Tu peux cocher « Déjà pris en cadeau »." : "Coche « Déjà pris en cadeau » sur ce que tu offres, pour éviter les doublons.");
+        render();
+      });
+
+      var timer = setTimeout(function () { $("status").textContent = "Synchronisation en cours…"; }, 10000);
+      ocol.onSnapshot(function (snap) {
+        var o = snap.exists ? snap.data() : null;
+        order = o && Array.isArray(o.order) ? o.order.filter(function (k) { return typeof k === "string"; }) : [];
+        syncSections(); render();
+      }, function () {});
+      scol.orderBy("at").onSnapshot(function (snap) {
+        custom = snap.docs.map(function (d) { var o = d.data() || {}; return { key: d.id, name: String(o.name || "Sans titre"), at: o.at || 0 }; });
+        syncSections(); render();
+      }, function () {});
+      tcol.onSnapshot(function (snap) {
+        taken = {};
+        snap.docs.forEach(function (d) { taken[d.id] = true; });
+        render();
+      }, function () {});
+      wcol.orderBy("at").onSnapshot(function (snap) {
+        clearTimeout(timer);
+        items = snap.docs.map(function (d) { var o = Object.assign({}, d.data()); o.id = d.id; return o; });
+        render();
+      }, function () { clearTimeout(timer); $("status").textContent = "Impossible de charger la liste pour l’instant."; });
+    } catch (e) {
+      $("status").textContent = "Impossible de charger la liste pour l’instant.";
+    }
+  }
+  init();
+})();
+</script>
+<script>if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); }</script>
+</body>
+</html>
