@@ -19,6 +19,12 @@ export function lireConfig(env = process.env) {
     lienMinutes: Number(env.LOGIN_LINK_MINUTES ?? 15),
     sessionJours: Number(env.SESSION_DAYS ?? 30),
     devLogLinks: env.DEV_LOG_LINKS === "1",
+    // Reprise de l'ancienne version Firebase (bouton « Reprendre ma liste »), réservée à une adresse.
+    // Ces valeurs ne sont pas secrètes : elles figuraient déjà dans la page publique de l'ancienne version.
+    importFirebase:
+      env.FIREBASE_IMPORT_PROJET && env.FIREBASE_IMPORT_CLE && env.FIREBASE_IMPORT_EMAIL
+        ? { projet: env.FIREBASE_IMPORT_PROJET, cle: env.FIREBASE_IMPORT_CLE, email: env.FIREBASE_IMPORT_EMAIL.trim().toLowerCase() }
+        : null,
   };
 
   const manques = [];

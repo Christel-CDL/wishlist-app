@@ -31,15 +31,11 @@ Le paquet GHCR est public (l'image ne contient ni donnée ni secret).
 **Vérification :** https://wishlist.expertform.fr/sante affiche `{"ok":true}`. Sinon, ouvrir le journal du conteneur `wishlist-api` :
 une ligne « DÉMARRAGE IMPOSSIBLE » indique la variable manquante.
 
-## 5. Importer la liste Firebase d'Eloïse (une fois, avec Claude)
-L'export de sa version Firebase est dans `data/import/eloise-firestore.json` (hors Git, contient ses données).
-Depuis un terminal connecté au VPS, dans le dossier où se trouve le fichier :
-
-```bash
-docker compose -p wishlist exec -T wishlist-api node src/outils.js import-firestore /dev/stdin "Ma liste de Noël" eloise.guerci@gmail.com < eloise-firestore.json
-```
-
-Le lien à partager est affiché à la fin. À refaire une seule fois : chaque import crée une nouvelle liste.
+## 5. Reprendre la liste Firebase d'Eloïse (elle-même, une fois)
+Eloïse se connecte sur https://wishlist.expertform.fr avec son adresse, puis clique sur
+**« Reprendre ma liste de l'ancienne version »**. Le serveur relit sa liste Firebase (lecture seule) et la recrée :
+envies, sections, ordre, étoiles, cases déjà cochées. Le bouton n'apparaît que pour son adresse
+(`FIREBASE_IMPORT_EMAIL`) et disparaît après la reprise. L'ancienne version n'est ni modifiée ni supprimée.
 
 ## Outils
 ```bash

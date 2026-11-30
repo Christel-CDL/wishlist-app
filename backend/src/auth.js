@@ -116,15 +116,34 @@ export function creerAuth({ db, config, envoyerEmail }) {
   // POST /connexion (formulaire) : consomme le lien, crée le compte au besoin, ouvre la session.
   function connecter(res, corps) {
     const jeton = String(corps.jeton ?? "");
-    const refus = () => envoyerHtml(res, 400, page("Lien expiré", "<p>Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.</p>"));
-    if (!/^[a-f0-9]{64}$/.test(jeton)) return refus();
+    const refus = (raison) => {
+      console.log(`lien de connexion refusé : ${raison}`);
+      return envoyerHtml(
+        res,
+        400,
+        page(
+          "Lien expiré",
+          `<p>Ce lien a expiré (il dure ${config.lienMinutes} minutes) ou a déjà servi.</p>
+<p>Recevez-en un nouveau, puis ouvrez <strong>le dernier e-mail reçu</strong> :</p>
+<form method="post" action="/connexion/demande">
+<input type="email" name="email" required autocomplete="email" aria-label="Votre adresse e-mail" placeholder="Votre adresse e-mail">
+<button type="submit">Recevoir un nouveau lien</button></form>`
+        )
+      );
+    };
+    if (!/^[a-f0-9]{64}$/.test(jeton)) return refus("lien mal formé");
 
     const hash = empreinte(jeton);
     const maintenant = Date.now();
     const lien = lireLien.get(hash);
-    if (!lien || consommerLien.run(hash, maintenant).changes !== 1) return refus();
+    if (!lien) return refus("lien inconnu (ancien lien déjà purgé ?)");
+    if (lien.utilise) return refus(`lien déjà utilisé (${masquer(lien.email)})`);
+    if (lien.expire_le <= maintenant) {
+      return refus(`lien expiré depuis ${Math.round((maintenant - lien.expire_le) / 60000)} min (${masquer(lien.email)})`);
+    }
+    if (consommerLien.run(hash, maintenant).changes !== 1) return refus("lien utilisé en même temps par un autre clic");
     // L'adresse a pu être retirée de la liste autorisée entre la demande et le clic.
-    if (!config.comptesAutorises.has(lien.email)) return refus();
+    if (!config.comptesAutorises.has(lien.email)) return refus(`adresse plus autorisée (${masquer(lien.email)})`);
 
     let compte = trouverCompte.get(lien.email);
     if (!compte) {

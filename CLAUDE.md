@@ -24,8 +24,13 @@ Brief pour les sessions Claude Code. Lire en premier.
 - Une envie marquée « reçue » disparaît de la vue des proches.
 
 ## État
-- Fait : cochage « déjà pris » sans doublon ; connexion par lien magique ; routes du propriétaire (listes, sections, envies, « reçu ») ; import de l'export Firestore (`src/outils.js import-firestore`) ; 9 tests ; essai complet en local avec les 17 envies d'Eloïse (export du 30/11/2026 dans `data/import/`, hors Git).
-- À faire : page web (reprendre le design de `index.html`, branchée sur l'API, routes `/` et `/l/:jeton`) ; temps réel (SSE) ; annulation d'un cochage ; sauvegardes ; mise à jour des actions Docker du workflow (avertissement Node 20).
+- Fait : application web complète (`backend/public/`), reprise du design d'index.html, sans site tiers (pas de Google Fonts) et sans script en ligne (CSP stricte).
+  - « / » : propriétaire connecté (sinon page de connexion) : listes, sections (ajout, ordre, suppression avec ses envies), envies (ajout, modification, suppression), « Reçu », lien de partage à copier, plusieurs listes, bouton « Reprendre ma liste de l'ancienne version ».
+  - « /l/<jeton> » : proches : « Je le prends » avec prénom facultatif, annulation par la même personne (clé gardée dans son navigateur), « Déjà pris par … ».
+  - Mise à jour instantanée (SSE, `src/temps-reel.js`) ; une envie reçue disparaît chez les proches.
+  - Journal : liens envoyés, connexions, raison des refus de lien.
+- 15 tests ; essai complet dans un navigateur le 30/11/2026 avec les 17 envies d'Eloïse (reprise réelle depuis Firebase, deux onglets, temps réel vérifié).
+- À faire : sauvegardes ; mise à jour des actions Docker du workflow (avertissement Node 20) ; vérifier le service worker sur le vrai site (le navigateur intégré de l'app le refuse).
 
 ## Décisions ouvertes
 - Données d'enfants (lettres au Père Noël) : parents seuls comptes, minimisation, mentions légales avant toute commercialisation.

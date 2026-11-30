@@ -21,10 +21,18 @@ function preparer() {
 }
 
 // Démarre l'app sur un port libre. Les e-mails sont capturés dans `boite` au lieu d'être envoyés.
-async function demarrer(db) {
-  const config = lireConfig({ COMPTES_AUTORISES: EMAIL, APP_URL: "http://127.0.0.1" });
+// L'ancienne version Firebase est simulée par `ancienne`.
+async function demarrer(db, ancienne) {
+  const config = lireConfig({
+    COMPTES_AUTORISES: EMAIL,
+    APP_URL: "http://127.0.0.1",
+    FIREBASE_IMPORT_PROJET: "test",
+    FIREBASE_IMPORT_CLE: "test",
+    FIREBASE_IMPORT_EMAIL: EMAIL,
+  });
   const boite = [];
-  const server = creerApp({ db, config, envoyerEmail: async (m) => boite.push(m) }).listen(0, "127.0.0.1");
+  const lireAncienne = async () => ancienne ?? { wishes: [{ id: "w1", text: "Gourde", section: "mode", level: 2, price: 30 }], sections: [], taken: [], prefs: [] };
+  const server = creerApp({ db, config, envoyerEmail: async (m) => boite.push(m), lireAncienne }).listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${server.address().port}`;
   return { base, boite, fermer: () => new Promise((r) => server.close(r)) };
@@ -208,10 +216,11 @@ test("accueil : indique si l'on est connecté, accepte le « / » final", async 
     assert.equal(demande.status, 200);
     assert.equal(boite.length, 1);
 
+    // Connecté : « / » sert l'application, avec une politique de sécurité stricte.
     const { cookie } = await seConnecter(base, boite);
-    const connecte = await (await fetch(`${base}/`, { headers: { Cookie: cookie } })).text();
-    assert.match(connecte, /Vous êtes connecté/);
-    assert.match(connecte, new RegExp(EMAIL));
+    const appli = await fetch(`${base}/`, { headers: { Cookie: cookie } });
+    assert.match(await appli.text(), /src="\/app\.js"/);
+    assert.match(appli.headers.get("content-security-policy"), /script-src 'self'/);
 
     const avecSlash = await fetch(`${base}/api/moi/`, { headers: { Cookie: cookie } });
     assert.equal(avecSlash.status, 200);
@@ -220,6 +229,91 @@ test("accueil : indique si l'on est connecté, accepte le « / » final", async 
     const sortie = await fetch(`${base}/deconnexion`, { method: "POST", headers: { Cookie: cookie }, redirect: "manual" });
     assert.equal(sortie.status, 303);
     assert.equal((await fetch(`${base}/api/moi`, { headers: { Cookie: cookie } })).status, 401);
+  } finally {
+    await fermer();
+  }
+});
+
+test("proches : seule la personne qui a pris peut annuler, avec sa clé", async () => {
+  const { db, token, envieId } = preparer();
+  const { base, fermer } = await demarrer(db);
+  try {
+    const url = `${base}/api/listes/${token}/envies/${envieId}/prendre`;
+    const { cle } = await (await fetch(url, { method: "POST", ...json({ prenom: "Tante" }) })).json();
+    assert.match(cle, /^[a-f0-9]{48}$/);
+    assert.equal((await fetch(url, { method: "DELETE", ...json({ cle: "0".repeat(48) }) })).status, 403);
+    assert.equal((await fetch(url, { method: "DELETE", ...json({ cle }) })).status, 200);
+    assert.equal((await fetch(url, { method: "POST", ...json({ prenom: "Oncle" }) })).status, 201);
+  } finally {
+    await fermer();
+  }
+});
+
+test("temps réel : un proche qui prend une envie prévient les pages ouvertes", async () => {
+  const { db, token, envieId } = preparer();
+  const { base, fermer } = await demarrer(db);
+  const ctrl = new AbortController();
+  try {
+    const flux = await fetch(`${base}/api/listes/${token}/flux`, { signal: ctrl.signal });
+    assert.equal(flux.headers.get("content-type"), "text/event-stream; charset=utf-8");
+    const lecteur = flux.body.getReader();
+    await lecteur.read(); // « retry: 5000 »
+    await fetch(`${base}/api/listes/${token}/envies/${envieId}/prendre`, { method: "POST", ...json({}) });
+    const { value } = await lecteur.read();
+    assert.match(new TextDecoder().decode(value), /event: maj/);
+  } finally {
+    ctrl.abort();
+    await fermer();
+  }
+});
+
+test("propriétaire : ordre des sections, suppression d'une section avec ses envies", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const { cookie } = await seConnecter(base, boite);
+    const liste = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Noël" }, cookie) })).json();
+    const s1 = await (await fetch(`${base}/api/mes-listes/${liste.id}/sections`, { method: "POST", ...json({ nom: "Mode" }, cookie) })).json();
+    const s2 = await (await fetch(`${base}/api/mes-listes/${liste.id}/sections`, { method: "POST", ...json({ nom: "Livres" }, cookie) })).json();
+    await fetch(`${base}/api/mes-listes/${liste.id}/envies`, { method: "POST", ...json({ texte: "Pull", section_id: s1.id }, cookie) });
+
+    assert.equal((await fetch(`${base}/api/mes-listes/${liste.id}/ordre`, { method: "PUT", ...json({ ordre: [s2.id] }, cookie) })).status, 400);
+    assert.equal((await fetch(`${base}/api/mes-listes/${liste.id}/ordre`, { method: "PUT", ...json({ ordre: [s2.id, s1.id] }, cookie) })).status, 200);
+    let detail = await (await fetch(`${base}/api/mes-listes/${liste.id}`, { headers: { Cookie: cookie } })).json();
+    assert.deepEqual(detail.sections.map((s) => s.nom), ["Livres", "Mode"]);
+
+    await fetch(`${base}/api/mes-listes/${liste.id}/sections/${s1.id}`, { method: "DELETE", headers: { Cookie: cookie, "Content-Type": "application/json" } });
+    detail = await (await fetch(`${base}/api/mes-listes/${liste.id}`, { headers: { Cookie: cookie } })).json();
+    assert.equal(detail.envies.length, 0);
+  } finally {
+    await fermer();
+  }
+});
+
+test("reprise de l'ancienne version : une seule fois, pour l'adresse prévue", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const { cookie } = await seConnecter(base, boite);
+    assert.equal((await (await fetch(`${base}/api/moi`, { headers: { Cookie: cookie } })).json()).import_possible, true);
+    const r = await fetch(`${base}/api/mes-listes/import-firebase`, { method: "POST", ...json({ titre: "Ma liste de Noël" }, cookie) });
+    assert.equal(r.status, 201);
+    const moi = await (await fetch(`${base}/api/moi`, { headers: { Cookie: cookie } })).json();
+    assert.equal(moi.import_possible, false);
+    assert.equal(moi.listes[0].titre, "Ma liste de Noël");
+    assert.equal((await fetch(`${base}/api/mes-listes/import-firebase`, { method: "POST", ...json({}, cookie) })).status, 403);
+  } finally {
+    await fermer();
+  }
+});
+
+test("pages : la page des proches et les fichiers de l'application sont servis", async () => {
+  const { base, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const proche = await fetch(`${base}/l/${"a".repeat(48)}`);
+    assert.equal(proche.status, 200);
+    assert.match(proche.headers.get("content-security-policy"), /default-src 'self'/);
+    for (const f of ["/app.js", "/app.css", "/sw.js", "/manifest.webmanifest", "/icon.svg"]) {
+      assert.equal((await fetch(`${base}${f}`)).status, 200, f);
+    }
   } finally {
     await fermer();
   }

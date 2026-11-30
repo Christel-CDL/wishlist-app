@@ -10,6 +10,9 @@ services:
       MAIL_FROM: wishlist@expertform.fr
       MAIL_FROM_NOM: Wishlist
       EMAIL_QUOTA_JOUR: "50"
+      FIREBASE_IMPORT_PROJET: wishlist-86b22
+      FIREBASE_IMPORT_CLE: AIzaSyCMhL63ECrjWybP325A7G9TbQMBUN_EeI8
+      FIREBASE_IMPORT_EMAIL: eloise.guerci@gmail.com
       COMPTES_AUTORISES: ${COMPTES_AUTORISES}
       BREVO_API_KEY: ${BREVO_API_KEY}
     volumes:

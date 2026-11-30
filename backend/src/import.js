@@ -20,13 +20,45 @@ function compteDe(db, email) {
   return id;
 }
 
-function nouvelleListe(db, titre, compteId) {
+function nouvelleListe(db, titre, compteId, origine = null) {
   const t = String(titre ?? "").trim();
   if (!t) throw new Error("titre vide");
   const id = randomUUID();
   const token = randomBytes(24).toString("hex");
-  db.prepare("INSERT INTO listes (id, titre, share_token, proprietaire_id) VALUES (?, ?, ?, ?)").run(id, t, token, compteId);
+  db.prepare("INSERT INTO listes (id, titre, share_token, proprietaire_id, origine) VALUES (?, ?, ?, ?, ?)").run(id, t, token, compteId, origine);
   return { id, token };
+}
+
+// Lit les collections publiques de l'ancienne version (Firestore, en lecture seule, sans connexion).
+export async function lireFirestore({ projet, cle }) {
+  const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projet)}/databases/(default)/documents`;
+  const valeur = (v) =>
+    v == null ? null
+    : "stringValue" in v ? v.stringValue
+    : "integerValue" in v ? Number(v.integerValue)
+    : "doubleValue" in v ? v.doubleValue
+    : "booleanValue" in v ? v.booleanValue
+    : "arrayValue" in v ? (v.arrayValue.values ?? []).map(valeur)
+    : null;
+  const simple = (d) => ({ id: d.name.split("/").pop(), ...Object.fromEntries(Object.entries(d.fields ?? {}).map(([k, v]) => [k, valeur(v)])) });
+
+  async function collection(nom) {
+    const docs = [];
+    let page = "";
+    do {
+      const url = `${base}/${nom}?pageSize=300&key=${encodeURIComponent(cle)}${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`;
+      const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) throw new Error(`Firestore ${nom} : ${r.status}`);
+      const j = await r.json();
+      docs.push(...(j.documents ?? []));
+      page = j.nextPageToken ?? "";
+    } while (page && docs.length < 5000);
+    return docs.map(simple);
+  }
+
+  const donnees = {};
+  for (const nom of ["wishes", "sections", "taken", "prefs"]) donnees[nom] = await collection(nom);
+  return donnees;
 }
 
 export function creerListeVide(db, { titre, email }) {
@@ -43,7 +75,7 @@ export function importerFirestore(db, donnees, { titre, email }) {
 
   db.exec("BEGIN");
   try {
-    const liste = nouvelleListe(db, titre, compteDe(db, email));
+    const liste = nouvelleListe(db, titre, compteDe(db, email), "firebase");
 
     // Sections : intégrées + personnelles, dans l'ordre choisi par la propriétaire, les autres à la suite.
     const toutes = [...SECTIONS_INTEGREES, ...perso.map((s) => ({ key: s.id, nom: String(s.name ?? "").trim() || "Sans nom" }))];
