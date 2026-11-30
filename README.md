@@ -4,7 +4,7 @@ Application web installable (PWA) pour gérer une liste de Noël et la partager 
 
 - **Toi (propriétaire)** : tu te connectes avec ton compte Google, puis tu ajoutes, modifies, supprimes et réorganises tes envies et tes sections.
 - **Tes proches** : ils ouvrent le lien, sans compte, voient la liste et cochent « Déjà pris en cadeau ».
-- Fonctions : sections (Déco, Mode, Beauté, Maison + sections perso), lien cliquable, commentaire, prix, 1 à 3 étoiles, filtres, budget, compte à rebours, thème clair et sombre.
+- Fonctions : sections (Déco, Mode, Beauté, Maison, Tech / Loisirs + sections perso), lien cliquable, commentaire, prix, 1 à 3 étoiles, filtres, budget, compte à rebours, thème clair et sombre.
 - Pas de photos dans cette version.
 
 ## Structure
