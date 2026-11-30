@@ -4,7 +4,7 @@ service cloud.firestore {
     function isOwner() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email == "REMPLACE-par-ton-adresse-gmail@gmail.com";
+        && request.auth.token.email == "eloise.guerci@gmail.com";
     }
 
     // Les envies, sections et l'ordre : tout le monde lit, seule la propriétaire écrit.
