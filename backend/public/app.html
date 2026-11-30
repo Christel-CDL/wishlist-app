@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1F4B3A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wishlist">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>Wishlist</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body class="ro">
+
+<main>
+  <header>
+    <h1 id="titre">Wishlist</h1>
+    <div class="meta" id="meta" hidden>
+      <span><strong id="days">–</strong> avant le 25 décembre</span>
+      <span><strong id="count">0</strong> envies</span>
+      <span>Budget : <strong id="total">0 €</strong></span>
+    </div>
+    <p class="note" id="status" role="status">Chargement…</p>
+  </header>
+
+  <!-- Propriétaire connecté : lien de partage, choix de la liste, déconnexion -->
+  <div class="bar" id="ownerbar" hidden>
+    <p class="who">Connecté(e) avec <strong id="email"></strong></p>
+    <div class="barrow" id="sharerow" hidden>
+      <input type="text" id="sharelink" readonly aria-label="Lien à envoyer à vos proches">
+      <button type="button" class="add small" id="copy">Copier le lien</button>
+    </div>
+    <p class="note" id="sharenote" hidden>Envoyez ce lien à vos proches : ils voient la liste et cochent « Je le prends », sans compte.</p>
+    <div class="barrow">
+      <select id="choixliste" aria-label="Choisir une liste" hidden></select>
+      <button type="button" class="ghost small" id="nouvelleliste">+ Nouvelle liste</button>
+      <form method="post" action="/deconnexion"><button type="submit" class="linkbtn">Se déconnecter</button></form>
+    </div>
+    <form id="formliste" class="barrow" hidden>
+      <input type="text" id="nomliste" maxlength="120" placeholder="Nom de la liste (ex. Anniversaire de Léo)" aria-label="Nom de la nouvelle liste">
+      <button type="submit" class="add small">Créer</button>
+      <button type="button" class="ghost small" id="annulerliste">Annuler</button>
+    </form>
+  </div>
+
+  <!-- Propriétaire sans liste : créer ou reprendre l'ancienne -->
+  <div class="start" id="start" hidden>
+    <h2>Bienvenue !</h2>
+    <div id="importbloc" hidden>
+      <p>Votre liste de l'ancienne version peut être reprise telle quelle : envies, sections, étoiles et cases déjà cochées.</p>
+      <p><button type="button" class="add" id="importer">Reprendre ma liste de l'ancienne version</button></p>
+      <p class="or">ou</p>
+    </div>
+    <form id="formpremiere">
+      <input type="text" id="nompremiere" maxlength="120" placeholder="Nom de votre liste (ex. Ma liste de Noël)" aria-label="Nom de votre liste">
+      <button type="submit" class="add">Créer ma liste</button>
+    </form>
+  </div>
+
+  <!-- Proche : prénom facultatif -->
+  <div class="bar" id="guestbar" hidden>
+    <p>Cochez « Je le prends » sur ce que vous offrez : l'envie apparaît aussitôt comme prise pour les autres, sans doublon.</p>
+    <div class="barrow">
+      <input type="text" id="prenom" maxlength="40" placeholder="Votre prénom (facultatif, visible des autres proches)" aria-label="Votre prénom">
+    </div>
+  </div>
+
+  <div class="filters" id="filters" hidden>
+    <div class="frow"><span class="flabel">Catégorie</span><div class="seg" id="flt-cat" role="group" aria-label="Filtrer par catégorie"></div></div>
+    <div class="fbtns">
+      <div class="menu" id="m-lvl">
+        <button type="button" class="fbtn" aria-haspopup="true" aria-expanded="false"><span class="fk">Envie</span><span class="fv">Toutes</span><span aria-hidden="true">▾</span></button>
+        <div class="panel" hidden></div>
+      </div>
+      <div class="menu" id="m-price">
+        <button type="button" class="fbtn" aria-haspopup="true" aria-expanded="false"><span class="fk">Prix</span><span class="fv">Tous</span><span aria-hidden="true">▾</span></button>
+        <div class="panel" hidden></div>
+      </div>
+    </div>
+    <p class="fsum" id="fsum" hidden><span id="fsumtxt"></span><button type="button" class="linkbtn" id="freset">Réinitialiser les filtres</button></p>
+  </div>
+
+  <div id="sections"></div>
+  <div id="adder" hidden>
+    <button type="button" class="newsec" id="newsec">+ Nouvelle section</button>
+    <form id="secform" hidden>
+      <input type="text" id="secname" maxlength="30" placeholder="Nom de la section (ex. Livres)" aria-label="Nom de la nouvelle section">
+      <button type="submit" class="add">Créer</button>
+      <button type="button" class="ghost" id="seccancel">Annuler</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

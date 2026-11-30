@@ -1,0 +1,594 @@
+// Wishlist : page du propriétaire (« / ») et page des proches (« /l/<jeton> »).
+// Reprend le design et les fonctions de la version Firebase d'Eloïse, branchés sur l'API du VPS.
+// Tout le texte venant des données est inséré avec textContent (jamais innerHTML).
+(function () {
+  "use strict";
+
+  var STAR_OPTS = [["1", "★☆☆"], ["2", "★★☆"], ["3", "★★★"]];
+  var LVL_OPTS = [["0", "Toutes"]].concat(STAR_OPTS);
+  var PRICE_OPTS = [["all", "Tous"], ["lt25", "Moins de 25 €"], ["mid", "25 à 100 €"], ["gt100", "Plus de 100 €"], ["none", "Sans prix"]];
+
+  var lienProche = location.pathname.match(/^\/l\/([a-f0-9]{48})\/?$/);
+  var mode = lienProche ? "proche" : "proprio";
+  var jeton = lienProche ? lienProche[1] : null;
+
+  var listeId = null;   // propriétaire : liste affichée
+  var sections = [];    // { key, name }
+  var items = [];       // { id, section, text, price, link, level, note, idx, taken, prisPar, recue }
+  var refs = {};
+  var editing = null;   // { id, li } : envie en cours de modification
+  var filt = { cat: "all", lvl: "0", price: "all" };
+  var flux = null;      // EventSource de la mise à jour instantanée
+
+  function $(id) { return document.getElementById(id); }
+  function status(msg, erreur) { var s = $("status"); s.textContent = msg || ""; s.classList.toggle("erreur", !!erreur); }
+
+  // ——— Stockage local (préférences du navigateur, jamais indispensable) ———
+  function lire(cle, defaut) { try { var v = localStorage.getItem(cle); return v === null ? defaut : JSON.parse(v); } catch (e) { return defaut; } }
+  function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) {} }
+  // Clés d'annulation des « Je le prends » faits depuis ce navigateur : { id d'envie: clé }
+  function mesCles() { return lire("wl_cles", {}); }
+
+  // ——— Appels à l'API ———
+  function api(methode, url, corps) {
+    var opts = { method: methode, headers: {} };
+    if (corps !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(corps); }
+    return fetch(url, opts).then(function (r) {
+      if (r.status === 401 && mode === "proprio") { location.href = "/"; throw new Error("non_connecte"); }
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.erreur || "erreur"); e.status = r.status; throw e; }
+        return j;
+      });
+    });
+  }
+
+  function eur(n) {
+    return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(n);
+  }
+  function normLink(v) {
+    v = (v || "").trim();
+    if (!v) return "";
+    return /^https?:\/\//i.test(v) ? v.replace(/^http:\/\//i, "https://") : "https://" + v;
+  }
+
+  // Déduit un nom lisible depuis l'adresse (le texte du chemin), sans ouvrir la page.
+  function nameFromLink(u) {
+    if (!u) return "";
+    var url; try { url = new URL(u); } catch (e) { return ""; }
+    var host = url.hostname.replace(/^www\./, "");
+    var skip = /^(dp|gp|p|product|products|produit|produits|item|items|pd|fr|en|shop|collections|catalogue|article|articles|c|s|ref)$/i;
+    var best = "", bestN = 0;
+    url.pathname.split("/").forEach(function (seg) {
+      if (!seg) return;
+      var d = seg; try { d = decodeURIComponent(seg); } catch (e) {}
+      d = d.replace(/\.(html?|php|aspx?)$/i, "");
+      var words = d.split(/[-_+\s]+/).filter(function (w) {
+        return w && !/^\d+$/.test(w) && !(w.length >= 8 && /\d/.test(w)) && !/^[a-z]?\d{5,}/i.test(w);
+      });
+      if (words.length === 1 && skip.test(words[0])) return;
+      if (words.length > bestN) { best = words.join(" "); bestN = words.length; }
+    });
+    if (!best) return host;
+    return best.charAt(0).toUpperCase() + best.slice(1);
+  }
+
+  // ——— Actions du propriétaire (chaque action recharge la liste) ———
+  var store = {
+    add: function (o) { return api("POST", "/api/mes-listes/" + listeId + "/envies", o).then(charger, echec); },
+    update: function (id, o) { return api("PATCH", "/api/mes-listes/" + listeId + "/envies/" + id, o).then(charger, echec); },
+    remove: function (id) { return api("DELETE", "/api/mes-listes/" + listeId + "/envies/" + id).then(charger, echec); },
+    addSection: function (nom) { return api("POST", "/api/mes-listes/" + listeId + "/sections", { nom: nom }).then(charger, echec); },
+    removeSection: function (key) { return api("DELETE", "/api/mes-listes/" + listeId + "/sections/" + key).then(charger, echec); },
+    setOrder: function (keys) { return api("PUT", "/api/mes-listes/" + listeId + "/ordre", { ordre: keys }).then(charger, echec); }
+  };
+  function echec(e) {
+    var msgs = {
+      lien_invalide: "Ce lien n’est pas valable.", texte_invalide: "Le nom de l’envie est vide ou trop long.",
+      prix_invalide: "Ce prix n’est pas valable.", nom_invalide: "Ce nom n’est pas valable."
+    };
+    status(msgs[e && e.message] || "Modification impossible pour l’instant. Réessayez dans un moment.", true);
+    charger();
+  }
+
+  // ——— « Je le prends » (proches) ———
+  function prendre(it, cb) {
+    var prenom = ($("prenom").value || "").trim().slice(0, 40);
+    cb.disabled = true;
+    api("POST", "/api/listes/" + jeton + "/envies/" + it.id + "/prendre", { prenom: prenom }).then(function (r) {
+      var cles = mesCles(); cles[it.id] = r.cle; ecrire("wl_cles", cles);
+      status("C’est noté : « " + it.text + " » est réservé pour vous. Les autres proches le voient aussitôt.");
+      charger();
+    }, function (e) {
+      status(e.status === 409 ? "Quelqu’un vient de prendre cette envie juste avant vous." : "Impossible d’enregistrer pour l’instant. Réessayez dans un moment.", true);
+      charger();
+    });
+  }
+  function rendre(it, cb) {
+    var cles = mesCles();
+    cb.disabled = true;
+    api("DELETE", "/api/listes/" + jeton + "/envies/" + it.id + "/prendre", { cle: cles[it.id] }).then(function () {
+      delete cles[it.id]; ecrire("wl_cles", cles);
+      status("Annulé : « " + it.text + " » est de nouveau disponible.");
+      charger();
+    }, function () {
+      status("Impossible d’annuler pour l’instant.", true);
+      charger();
+    });
+  }
+
+  // ——— Filtres ———
+  function passLvl(it) { return filt.lvl === "0" || String(it.level || 1) === filt.lvl; }
+  function passPrice(it) {
+    var f = filt.price;
+    if (f === "all") return true;
+    var p = typeof it.price === "number" ? it.price : null;
+    if (f === "none") return p === null;
+    if (p === null) return false;
+    if (f === "lt25") return p < 25;
+    if (f === "mid") return p >= 25 && p <= 100;
+    if (f === "gt100") return p > 100;
+    return true;
+  }
+  function buildSeg(el, key, opts) {
+    var sig = JSON.stringify(opts);
+    if (el._sig !== sig) {
+      el._sig = sig; el.textContent = "";
+      opts.forEach(function (o) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = o[1]; b.dataset.v = o[0];
+        b.addEventListener("click", function () { filt[key] = o[0]; render(); });
+        el.appendChild(b);
+      });
+    }
+    Array.prototype.forEach.call(el.children, function (b) {
+      var on = b.dataset.v === filt[key];
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.classList.toggle("on", on);
+    });
+  }
+  function closeMenus() {
+    Array.prototype.forEach.call(document.querySelectorAll(".menu"), function (m) {
+      m.querySelector(".panel").hidden = true;
+      m.querySelector(".fbtn").setAttribute("aria-expanded", "false");
+    });
+  }
+  function buildMenu(id, key, opts) {
+    var m = $(id), btn = m.querySelector(".fbtn"), panel = m.querySelector(".panel");
+    if (!m._built) {
+      m._built = true;
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var wasClosed = panel.hidden;
+        closeMenus();
+        if (wasClosed) { panel.hidden = false; btn.setAttribute("aria-expanded", "true"); }
+      });
+      opts.forEach(function (o) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = o[1]; b.dataset.v = o[0];
+        b.setAttribute("role", "menuitemradio");
+        b.addEventListener("click", function (e) { e.stopPropagation(); filt[key] = o[0]; closeMenus(); render(); btn.focus(); });
+        panel.appendChild(b);
+      });
+    }
+    Array.prototype.forEach.call(panel.children, function (b) {
+      var on = b.dataset.v === filt[key];
+      b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    var sel = opts.filter(function (o) { return o[0] === filt[key]; })[0];
+    btn.querySelector(".fv").textContent = sel ? sel[1] : "";
+    btn.classList.toggle("active", key === "lvl" ? filt.lvl !== "0" : filt.price !== "all");
+  }
+
+  function moveSection(key, dir) {
+    var keys = sections.map(function (s) { return s.key; });
+    var i = keys.indexOf(key), j = i + dir;
+    if (i < 0 || j < 0 || j >= keys.length) return;
+    var tmp = keys[i]; keys[i] = keys[j]; keys[j] = tmp;
+    store.setOrder(keys);
+  }
+
+  function buildEditRow(it) {
+    var row = document.createElement("li"); row.className = "editing";
+    var f = document.createElement("form");
+    var l = document.createElement("input"); l.type = "text"; l.value = it.link || ""; l.placeholder = "Lien du produit"; l.maxLength = 500; l.inputMode = "url"; l.autocapitalize = "off"; l.setAttribute("aria-label", "Lien du produit");
+    var t = document.createElement("input"); t.type = "text"; t.value = it.text || ""; t.placeholder = "Nom du produit"; t.maxLength = 120; t.setAttribute("aria-label", "Nom du produit");
+    var cmt = document.createElement("input"); cmt.type = "text"; cmt.value = it.note || ""; cmt.placeholder = "Petit commentaire (taille, couleur…)"; cmt.maxLength = 140; cmt.setAttribute("aria-label", "Commentaire");
+    var lv = document.createElement("select"); lv.setAttribute("aria-label", "Niveau d’envie");
+    STAR_OPTS.forEach(function (o) {
+      var op = document.createElement("option"); op.value = o[0]; op.textContent = o[1]; lv.appendChild(op);
+    });
+    lv.value = String(it.level || 1);
+    var p = document.createElement("input"); p.type = "number"; p.value = typeof it.price === "number" ? String(it.price) : ""; p.placeholder = "Prix €"; p.min = "0"; p.step = "0.01"; p.inputMode = "decimal"; p.setAttribute("aria-label", "Prix en euros");
+    var sv = document.createElement("button"); sv.type = "submit"; sv.className = "add"; sv.textContent = "Enregistrer";
+    var cx = document.createElement("button"); cx.type = "button"; cx.className = "ghost"; cx.textContent = "Annuler";
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var link = normLink(l.value);
+      var text = (t.value.trim() || nameFromLink(link)).slice(0, 120);
+      if (!text) { t.focus(); return; }
+      var price = p.value === "" ? null : Math.max(0, parseFloat(p.value) || 0);
+      store.update(it.id, { texte: text, lien: link, note: cmt.value.trim().slice(0, 140), niveau: parseInt(lv.value, 10) || 1, prix: price });
+      editing = null; render();
+    });
+    cx.addEventListener("click", function () { editing = null; render(); });
+    f.appendChild(l); f.appendChild(t); f.appendChild(cmt); f.appendChild(lv); f.appendChild(p); f.appendChild(sv); f.appendChild(cx);
+    row.appendChild(f);
+    return row;
+  }
+
+  function buildSection(s) {
+    var root = $("sections");
+    var sec = document.createElement("section");
+    var head = document.createElement("div"); head.className = "sec-head";
+    var h = document.createElement("h2"); h.textContent = s.name;
+    var right = document.createElement("div"); right.className = "sec-right";
+    var meta = document.createElement("span"); meta.className = "sec-meta";
+    right.appendChild(meta);
+    var delSec = document.createElement("button"); delSec.type = "button"; delSec.className = "linkbtn secdel";
+    delSec.textContent = "Supprimer la section";
+    var armedTimer = null;
+    delSec.addEventListener("click", function () {
+      if (!delSec.classList.contains("armed")) {
+        var n = items.filter(function (i) { return i.section === s.key; }).length;
+        delSec.classList.add("armed");
+        delSec.textContent = n ? "Confirmer (" + n + (n > 1 ? " envies seront supprimées)" : " envie sera supprimée)") : "Confirmer la suppression";
+        armedTimer = setTimeout(function () { delSec.classList.remove("armed"); delSec.textContent = "Supprimer la section"; }, 4000);
+      } else {
+        clearTimeout(armedTimer);
+        store.removeSection(s.key);
+      }
+    });
+    right.appendChild(delSec);
+    var arrows = document.createElement("span"); arrows.className = "arrows";
+    var up = document.createElement("button"); up.type = "button"; up.className = "del edit"; up.textContent = "↑";
+    up.setAttribute("aria-label", "Monter la section " + s.name);
+    up.addEventListener("click", function () { moveSection(s.key, -1); });
+    var down = document.createElement("button"); down.type = "button"; down.className = "del edit"; down.textContent = "↓";
+    down.setAttribute("aria-label", "Descendre la section " + s.name);
+    down.addEventListener("click", function () { moveSection(s.key, 1); });
+    arrows.appendChild(up); arrows.appendChild(down); right.appendChild(arrows);
+    var plus = document.createElement("button"); plus.type = "button"; plus.className = "plus"; plus.textContent = "+";
+    plus.setAttribute("aria-label", "Ajouter une envie dans " + s.name); plus.setAttribute("aria-expanded", "false");
+    right.appendChild(plus);
+    function closeForm() {
+      form.hidden = true; plus.textContent = "+"; plus.setAttribute("aria-expanded", "false");
+      plus.setAttribute("aria-label", "Ajouter une envie dans " + s.name);
+    }
+    plus.addEventListener("click", function () {
+      if (form.hidden) {
+        form.hidden = false; plus.textContent = "×"; plus.setAttribute("aria-expanded", "true");
+        plus.setAttribute("aria-label", "Fermer le formulaire"); l.focus();
+      } else { closeForm(); }
+    });
+    head.appendChild(h); head.appendChild(right);
+    var ul = document.createElement("ul");
+
+    var form = document.createElement("form"); form.hidden = true;
+    var l = document.createElement("input"); l.type = "text"; l.placeholder = "Colle le lien du produit"; l.maxLength = 500; l.inputMode = "url"; l.autocapitalize = "off"; l.setAttribute("aria-label", "Lien du produit");
+    var t = document.createElement("input"); t.type = "text"; t.placeholder = "Nom du produit (déduit du lien si vide)"; t.maxLength = 120; t.setAttribute("aria-label", "Nouvelle envie dans " + s.name);
+    var cmt = document.createElement("input"); cmt.type = "text"; cmt.placeholder = "Petit commentaire (taille, couleur…)"; cmt.maxLength = 140; cmt.setAttribute("aria-label", "Commentaire");
+    var lv = document.createElement("select"); lv.setAttribute("aria-label", "Niveau d’envie");
+    STAR_OPTS.forEach(function (o) {
+      var op = document.createElement("option"); op.value = o[0]; op.textContent = o[1]; if (o[0] === "2") op.selected = true; lv.appendChild(op);
+    });
+    var p = document.createElement("input"); p.type = "number"; p.placeholder = "Prix €"; p.min = "0"; p.step = "0.01"; p.inputMode = "decimal"; p.setAttribute("aria-label", "Prix en euros");
+    var b = document.createElement("button"); b.type = "submit"; b.className = "add"; b.textContent = "Ajouter";
+
+    t.addEventListener("input", function () { t.dataset.manual = t.value ? "1" : ""; });
+    l.addEventListener("input", function () { if (!t.dataset.manual) t.value = nameFromLink(normLink(l.value)); });
+    var note = document.createElement("p"); note.className = "formnote"; note.setAttribute("role", "status"); note.hidden = true;
+    function setNote(msg) { note.textContent = msg || ""; note.hidden = !msg; }
+    function resetForm() { t.dataset.manual = ""; t.value = ""; l.value = ""; cmt.value = ""; p.value = ""; lv.value = "2"; setNote(""); }
+
+    form.appendChild(l); form.appendChild(t); form.appendChild(cmt); form.appendChild(note);
+    var cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "ghost"; cancel.textContent = "Annuler";
+    cancel.addEventListener("click", function () { resetForm(); closeForm(); });
+    form.appendChild(lv); form.appendChild(p); form.appendChild(b); form.appendChild(cancel);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var link = normLink(l.value);
+      var text = (t.value.trim() || nameFromLink(link)).slice(0, 120);
+      if (!text) { setNote("Ajoute un nom ou un lien."); t.focus(); return; }
+      var price = p.value === "" ? null : Math.max(0, parseFloat(p.value) || 0);
+      var o = { section_id: s.key, texte: text, prix: price, lien: link, niveau: parseInt(lv.value, 10) || 2 };
+      var cm = cmt.value.trim(); if (cm) o.note = cm.slice(0, 140);
+      store.add(o);
+      resetForm(); closeForm();
+    });
+
+    sec.appendChild(head); sec.appendChild(ul); sec.appendChild(form);
+    root.appendChild(sec);
+    refs[s.key] = { el: sec, title: h, ul: ul, meta: meta, up: up, down: down };
+  }
+
+  function syncSections() {
+    var keys = sections.map(function (s) { return s.key; });
+    Object.keys(refs).forEach(function (k) {
+      if (keys.indexOf(k) < 0) { refs[k].el.remove(); delete refs[k]; }
+    });
+    sections.forEach(function (s) {
+      if (!refs[s.key]) buildSection(s);
+      else if (refs[s.key].title.textContent !== s.name) refs[s.key].title.textContent = s.name;
+    });
+    var root = $("sections");
+    var want = sections.map(function (s) { return refs[s.key].el; });
+    var same = want.every(function (el, i) { return root.children[i] === el; });
+    if (!same) want.forEach(function (el) { root.appendChild(el); });
+  }
+
+  function etoiles(level) {
+    var lvl = Math.min(3, Math.max(1, level || 1));
+    var badge = document.createElement("span"); badge.className = "stars"; badge.setAttribute("role", "img");
+    badge.setAttribute("aria-label", lvl + (lvl > 1 ? " étoiles" : " étoile") + " sur 3");
+    var on = document.createElement("span"); on.className = "on"; on.textContent = "★★★".slice(0, lvl);
+    var off = document.createElement("span"); off.className = "off"; off.textContent = "★★★".slice(0, 3 - lvl);
+    badge.appendChild(on); badge.appendChild(off);
+    return badge;
+  }
+
+  function pastille(classe, texte) {
+    var s = document.createElement("span"); s.className = classe; s.textContent = texte; return s;
+  }
+
+  function caseACocher(libelle, coche, onChange, classe) {
+    var lab = document.createElement("label"); lab.className = "take" + (classe ? " " + classe : "");
+    var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = coche;
+    cb.addEventListener("change", function () { onChange(cb); });
+    lab.appendChild(cb); lab.appendChild(document.createTextNode(libelle));
+    return lab;
+  }
+
+  function render() {
+    if (editing && !items.some(function (i) { return i.id === editing.id; })) editing = null;
+    var keys = sections.map(function (s) { return s.key; });
+    if (filt.cat !== "all" && keys.indexOf(filt.cat) < 0) filt.cat = "all";
+    // Côté proches, les sections vides n'apparaissent pas dans les catégories.
+    var visibles = mode === "proche"
+      ? sections.filter(function (s) { return items.some(function (i) { return i.section === s.key; }); })
+      : sections;
+    buildSeg($("flt-cat"), "cat", [["all", "Toutes"]].concat(visibles.map(function (s) { return [s.key, s.name]; })));
+    buildMenu("m-lvl", "lvl", LVL_OPTS);
+    buildMenu("m-price", "price", PRICE_OPTS);
+    var filtering = filt.lvl !== "0" || filt.price !== "all";
+    var anyFilter = filtering || filt.cat !== "all";
+    var cles = mode === "proche" ? mesCles() : {};
+
+    var total = 0, n = 0, fcount = 0, ftotal = 0;
+    sections.forEach(function (s, idx) {
+      var r = refs[s.key]; if (!r) return;
+      var list = items.filter(function (i) { return i.section === s.key; })
+        .sort(function (a, b) { return (b.level || 1) - (a.level || 1) || a.idx - b.idx; });
+      var shown = list.filter(function (it) { return passLvl(it) && passPrice(it); });
+      var catOK = filt.cat === "all" || filt.cat === s.key;
+      r.el.hidden = !(catOK && (!filtering || shown.length > 0 || filt.cat !== "all"));
+      // Côté proches, une section vide n'a pas d'intérêt.
+      if (mode === "proche" && !list.length) r.el.hidden = true;
+      r.up.disabled = idx === 0; r.down.disabled = idx === sections.length - 1;
+
+      r.ul.textContent = "";
+      if (!shown.length) {
+        var li0 = document.createElement("li");
+        var em = document.createElement("p"); em.className = "empty";
+        em.textContent = list.length ? "Aucune envie ne correspond aux filtres." : (mode === "proche" ? "Rien ici pour l’instant." : "Rien ici pour l’instant. Touche + pour ajouter une première idée.");
+        li0.appendChild(em); r.ul.appendChild(li0);
+      }
+      var sub = 0, gsub = 0;
+      list.forEach(function (it) { if (typeof it.price === "number") gsub += it.price; });
+      shown.forEach(function (it) {
+        if (typeof it.price === "number") sub += it.price;
+        if (editing && editing.id === it.id) {
+          if (!editing.li) editing.li = buildEditRow(it);
+          r.ul.appendChild(editing.li);
+          return;
+        }
+        var li = document.createElement("li");
+        if (it.recue) li.className = "recue"; else if (it.taken) li.className = "taken";
+        var tx = document.createElement("span"); tx.className = "txt";
+        var hasLink = typeof it.link === "string" && it.link.indexOf("https://") === 0;
+        var nm = document.createElement(hasLink ? "a" : "span"); nm.className = "name"; nm.textContent = it.text;
+        if (hasLink) { nm.href = it.link; nm.target = "_blank"; nm.rel = "noopener noreferrer"; }
+        tx.appendChild(nm);
+        if (typeof it.note === "string" && it.note) {
+          var cn = document.createElement("span"); cn.className = "comment"; cn.textContent = it.note;
+          tx.appendChild(cn);
+        }
+        var tags = document.createElement("span"); tags.className = "tags";
+        tags.appendChild(etoiles(it.level));
+        if (hasLink) {
+          var host = ""; try { host = new URL(it.link).hostname.replace(/^www\./, ""); } catch (e) {}
+          if (host) {
+            var hs = document.createElement("a"); hs.href = it.link; hs.target = "_blank"; hs.rel = "noopener noreferrer";
+            hs.textContent = host + " ↗"; hs.setAttribute("aria-label", "Ouvrir le lien : " + host);
+            tags.appendChild(hs);
+          }
+        }
+        if (mode === "proche") {
+          if (!it.taken) {
+            tags.appendChild(caseACocher("Je le prends", false, function (cb) { prendre(it, cb); }));
+          } else if (cles[it.id]) {
+            tags.appendChild(caseACocher("Je le prends (décocher pour annuler)", true, function (cb) { rendre(it, cb); }, "mine"));
+          } else {
+            tags.appendChild(pastille("takenpill", it.prisPar ? "Déjà pris par " + it.prisPar : "Déjà pris"));
+          }
+        } else {
+          if (it.taken && !it.recue) tags.appendChild(pastille("takenpill", "Déjà pris"));
+          tags.appendChild(caseACocher(it.recue ? "Reçu ✓" : "Reçu", it.recue, function (cb) { store.update(it.id, { recue: cb.checked }); }));
+        }
+        tx.appendChild(tags);
+        li.appendChild(tx);
+        if (typeof it.price === "number") {
+          var pr = document.createElement("span"); pr.className = "price"; pr.textContent = eur(it.price);
+          li.appendChild(pr);
+        }
+        var ed = document.createElement("button"); ed.type = "button"; ed.className = "del edit itemact"; ed.textContent = "✎";
+        ed.setAttribute("aria-label", "Modifier « " + it.text + " »");
+        ed.addEventListener("click", function () {
+          editing = { id: it.id, li: null }; render();
+          var first = editing && editing.li && editing.li.querySelector("input"); if (first) first.focus();
+        });
+        li.appendChild(ed);
+        var del = document.createElement("button"); del.type = "button"; del.className = "del itemact"; del.textContent = "×";
+        del.setAttribute("aria-label", "Supprimer « " + it.text + " »");
+        del.addEventListener("click", function () { store.remove(it.id); });
+        li.appendChild(del);
+        r.ul.appendChild(li);
+      });
+      var filtered = filtering && shown.length !== list.length;
+      r.meta.textContent = list.length
+        ? ((filtered ? shown.length + " sur " + list.length : String(list.length)) + (list.length > 1 ? " envies" : " envie") + (sub ? " · " + eur(sub) : ""))
+        : "";
+      total += gsub; n += list.length;
+      if (catOK) { fcount += shown.length; ftotal += sub; }
+    });
+    $("count").textContent = n;
+    $("total").textContent = eur(total);
+
+    $("fsum").hidden = !anyFilter;
+    $("fsumtxt").textContent = fcount
+      ? fcount + (fcount > 1 ? " envies affichées" : " envie affichée") + (ftotal ? " · " + eur(ftotal) : "")
+      : "Aucune envie ne correspond.";
+  }
+
+  function countdown() {
+    var now = new Date();
+    var y = now.getFullYear();
+    var xmas = new Date(y, 11, 25);
+    var today = new Date(y, now.getMonth(), now.getDate());
+    if (today > xmas) xmas = new Date(y + 1, 11, 25);
+    var n = Math.round((xmas - today) / 86400000);
+    $("days").textContent = n === 0 ? "Aujourd’hui" : n + (n > 1 ? " jours" : " jour");
+  }
+
+  // ——— Chargement des données ———
+  function appliquer(d) {
+    $("titre").textContent = d.titre;
+    document.title = d.titre + " · Wishlist";
+    sections = d.sections.map(function (s) { return { key: s.id, name: s.nom }; });
+    items = d.envies.map(function (e, i) {
+      return {
+        id: e.id, section: e.section_id, text: e.texte, price: typeof e.prix === "number" ? e.prix : null,
+        link: e.lien || "", level: e.niveau || 1, note: e.note || "", idx: i,
+        taken: !!e.pris, prisPar: e.pris_par || "", recue: !!e.recue
+      };
+    });
+    $("meta").hidden = false; $("filters").hidden = false;
+    syncSections(); render();
+  }
+
+  var chargeEnCours = null;
+  function charger() {
+    if (chargeEnCours) return chargeEnCours;
+    var url = mode === "proche" ? "/api/listes/" + jeton : "/api/mes-listes/" + listeId;
+    chargeEnCours = api("GET", url).then(appliquer, function (e) {
+      if (e.status === 404) status(mode === "proche" ? "Cette liste n’existe pas ou plus. Vérifiez le lien reçu." : "Liste introuvable.", true);
+      else status("Impossible de charger la liste pour l’instant.", true);
+    }).then(function () { chargeEnCours = null; });
+    return chargeEnCours;
+  }
+
+  // Mise à jour instantanée : la page se recharge dès qu'une autre personne modifie la liste.
+  function ecouter() {
+    if (flux) flux.close();
+    if (typeof EventSource === "undefined") return;
+    flux = new EventSource(mode === "proche" ? "/api/listes/" + jeton + "/flux" : "/api/mes-listes/" + listeId + "/flux");
+    flux.addEventListener("maj", function () { charger(); });
+  }
+
+  // ——— Démarrage : proche ———
+  function demarrerProche() {
+    $("guestbar").hidden = false;
+    var prenom = $("prenom");
+    prenom.value = lire("wl_prenom", "");
+    prenom.addEventListener("change", function () { ecrire("wl_prenom", prenom.value.trim().slice(0, 40)); });
+    status("");
+    charger().then(ecouter);
+  }
+
+  // ——— Démarrage : propriétaire ———
+  function ouvrirListe(id, moi) {
+    listeId = id; ecrire("wl_liste", id);
+    var l = moi.listes.filter(function (x) { return x.id === id; })[0];
+    $("sharelink").value = l ? l.lien : "";
+    $("sharerow").hidden = false; $("sharenote").hidden = false;
+    $("start").hidden = true; $("adder").hidden = false;
+    var sel = $("choixliste");
+    sel.textContent = "";
+    moi.listes.forEach(function (x) {
+      var op = document.createElement("option"); op.value = x.id; op.textContent = x.titre; if (x.id === id) op.selected = true; sel.appendChild(op);
+    });
+    sel.hidden = moi.listes.length < 2;
+    status("");
+    charger().then(ecouter);
+  }
+
+  function demarrerProprio() {
+    document.body.classList.remove("ro");
+    api("GET", "/api/moi").then(function (moi) {
+      $("ownerbar").hidden = false;
+      $("email").textContent = moi.email;
+
+      $("copy").addEventListener("click", function () {
+        var champ = $("sharelink");
+        var fait = function () { status("Lien copié. Collez-le dans un message à vos proches."); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(champ.value).then(fait, function () { champ.select(); });
+        else { champ.select(); try { document.execCommand("copy"); fait(); } catch (e) {} }
+      });
+      $("choixliste").addEventListener("change", function (e) { location.hash = ""; ouvrirListe(e.target.value, moi); });
+      $("nouvelleliste").addEventListener("click", function () { $("formliste").hidden = false; $("nomliste").focus(); });
+      $("annulerliste").addEventListener("click", function () { $("formliste").hidden = true; $("nomliste").value = ""; });
+      $("formliste").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var nom = $("nomliste").value.trim(); if (!nom) { $("nomliste").focus(); return; }
+        api("POST", "/api/mes-listes", { titre: nom }).then(function (l) { ecrire("wl_liste", l.id); location.reload(); }, echec);
+      });
+
+      if (!moi.listes.length) {
+        $("start").hidden = false;
+        $("importbloc").hidden = !moi.import_possible;
+        $("nouvelleliste").hidden = true;
+        status("");
+        $("formpremiere").addEventListener("submit", function (e) {
+          e.preventDefault();
+          var nom = $("nompremiere").value.trim() || "Ma liste";
+          api("POST", "/api/mes-listes", { titre: nom }).then(function (l) { ecrire("wl_liste", l.id); location.reload(); }, echec);
+        });
+        $("importer").addEventListener("click", function () {
+          var b = $("importer"); b.disabled = true; b.textContent = "Reprise en cours…";
+          api("POST", "/api/mes-listes/import-firebase", { titre: "Ma liste de Noël" }).then(function (r) {
+            ecrire("wl_liste", r.id); location.reload();
+          }, function () {
+            b.disabled = false; b.textContent = "Reprendre ma liste de l'ancienne version";
+            status("La reprise n’a pas fonctionné. Réessayez dans un moment.", true);
+          });
+        });
+        return;
+      }
+      var voulue = lire("wl_liste", null);
+      var existe = moi.listes.some(function (x) { return x.id === voulue; });
+      ouvrirListe(existe ? voulue : moi.listes[0].id, moi);
+    }).catch(function () {});
+  }
+
+  function wireStatic() {
+    var btn = $("newsec"), form = $("secform"), input = $("secname");
+    btn.addEventListener("click", function () { btn.hidden = true; form.hidden = false; input.focus(); });
+    $("seccancel").addEventListener("click", function () { form.hidden = true; btn.hidden = false; input.value = ""; });
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var name = input.value.trim();
+      if (!name) { input.focus(); return; }
+      store.addSection(name.slice(0, 30));
+      input.value = ""; form.hidden = true; btn.hidden = false;
+    });
+    $("freset").addEventListener("click", function () { filt = { cat: "all", lvl: "0", price: "all" }; render(); });
+    document.addEventListener("click", closeMenus);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenus(); });
+    // Revenir sur l'onglet recharge la liste (au cas où le flux aurait été coupé).
+    document.addEventListener("visibilitychange", function () { if (!document.hidden && (listeId || jeton)) charger(); });
+  }
+
+  function init() {
+    wireStatic(); countdown();
+    if (mode === "proche") demarrerProche(); else demarrerProprio();
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function () {});
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();

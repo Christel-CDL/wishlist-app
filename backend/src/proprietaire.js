@@ -1,6 +1,7 @@
-// Routes du propriétaire connecté : ses listes, ses sections, ses envies, « reçu ».
+// Routes du propriétaire connecté : ses listes, ses sections, ses envies, « reçu », reprise de l'ancienne version.
 import { randomBytes, randomUUID } from "node:crypto";
 import { envoyerJson, erreur } from "./http.js";
+import { importerFirestore, lireFirestore } from "./import.js";
 
 // Contrôle et nettoyage des champs d'une envie. partiel = vrai pour une modification (champs absents ignorés).
 export function validerEnvie(corps, partiel = false) {
@@ -60,20 +61,24 @@ export function validerEnvie(corps, partiel = false) {
   return v;
 }
 
-export function creerProprietaire({ db, config }) {
+export function creerProprietaire({ db, config, publier = () => {}, lireAncienne = lireFirestore }) {
   const mesListes = db.prepare("SELECT id, titre, share_token FROM listes WHERE proprietaire_id = ? ORDER BY cree_le");
   const maListe = db.prepare("SELECT id, titre, share_token FROM listes WHERE id = ? AND proprietaire_id = ?");
+  const dejaImportee = db.prepare("SELECT 1 FROM listes WHERE proprietaire_id = ? AND origine = 'firebase'");
   const creerListe = db.prepare("INSERT INTO listes (id, titre, share_token, proprietaire_id) VALUES (?, ?, ?, ?)");
+  const renommerListe = db.prepare("UPDATE listes SET titre = ? WHERE id = ?");
   const sectionsDe = db.prepare("SELECT id, nom, position FROM sections WHERE liste_id = ? ORDER BY position, nom");
   const sectionDeListe = db.prepare("SELECT id FROM sections WHERE id = ? AND liste_id = ?");
   const positionMax = db.prepare("SELECT COALESCE(MAX(position), -1) AS p FROM sections WHERE liste_id = ?");
   const creerSection = db.prepare("INSERT INTO sections (id, liste_id, nom, position) VALUES (?, ?, ?, ?)");
+  const placerSection = db.prepare("UPDATE sections SET position = ? WHERE id = ? AND liste_id = ?");
+  const supprimerEnviesDeSection = db.prepare("DELETE FROM envies WHERE section_id = ? AND liste_id = ?");
   const supprimerSection = db.prepare("DELETE FROM sections WHERE id = ? AND liste_id = ?");
   const enviesDe = db.prepare(
     `SELECT e.id, e.texte, e.prix, e.lien, e.niveau, e.note, e.section_id, e.recue,
             (p.envie_id IS NOT NULL) AS pris
        FROM envies e LEFT JOIN prises p ON p.envie_id = e.id
-      WHERE e.liste_id = ? ORDER BY e.cree_le`
+      WHERE e.liste_id = ? ORDER BY e.cree_le, e.rowid`
   );
   const envieDeListe = db.prepare("SELECT id FROM envies WHERE id = ? AND liste_id = ?");
   const creerEnvie = db.prepare(
@@ -82,6 +87,8 @@ export function creerProprietaire({ db, config }) {
   const supprimerEnvie = db.prepare("DELETE FROM envies WHERE id = ? AND liste_id = ?");
 
   const lienPublic = (token) => `${config.appUrl}/l/${token}`;
+  const importPossible = (compte) =>
+    Boolean(config.importFirebase && compte.email === config.importFirebase.email && !dejaImportee.get(compte.id));
 
   function exigerListe(compte, listeId) {
     const liste = maListe.get(listeId, compte.id);
@@ -93,10 +100,22 @@ export function creerProprietaire({ db, config }) {
     if (sectionId && !sectionDeListe.get(sectionId, listeId)) throw erreur(400, "section_invalide");
   }
 
+  function transaction(fn) {
+    db.exec("BEGIN");
+    try {
+      const r = fn();
+      db.exec("COMMIT");
+      return r;
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
   return {
     moi(res, compte) {
       const listes = mesListes.all(compte.id).map((l) => ({ id: l.id, titre: l.titre, lien: lienPublic(l.share_token) }));
-      return envoyerJson(res, 200, { email: compte.email, listes });
+      return envoyerJson(res, 200, { email: compte.email, listes, import_possible: importPossible(compte) });
     },
 
     nouvelleListe(res, compte, corps) {
@@ -108,7 +127,16 @@ export function creerProprietaire({ db, config }) {
       return envoyerJson(res, 201, { id, titre, lien: lienPublic(token) });
     },
 
-    // Le propriétaire voit aussi ce qui est déjà pris (comme dans la version Firebase d'Eloïse), mais pas par qui.
+    modifierListe(res, compte, listeId, corps) {
+      const liste = exigerListe(compte, listeId);
+      const titre = String(corps.titre ?? "").trim();
+      if (!titre || titre.length > 120) throw erreur(400, "titre_invalide");
+      renommerListe.run(titre, liste.id);
+      publier(liste.id);
+      return envoyerJson(res, 200, { ok: true });
+    },
+
+    // Le propriétaire voit ce qui est déjà pris (comme dans la version Firebase d'Eloïse), mais pas par qui.
     detailListe(res, compte, listeId) {
       const liste = exigerListe(compte, listeId);
       const envies = enviesDe.all(liste.id).map((e) => ({ ...e, recue: Boolean(e.recue), pris: Boolean(e.pris) }));
@@ -121,12 +149,32 @@ export function creerProprietaire({ db, config }) {
       if (!nom || nom.length > 60) throw erreur(400, "nom_invalide");
       const id = randomUUID();
       creerSection.run(id, liste.id, nom, positionMax.get(liste.id).p + 1);
+      publier(liste.id);
       return envoyerJson(res, 201, { id, nom });
     },
 
+    // Supprime la section et ses envies (comme dans la version Firebase).
     effacerSection(res, compte, listeId, sectionId) {
       const liste = exigerListe(compte, listeId);
-      if (supprimerSection.run(sectionId, liste.id).changes !== 1) throw erreur(404, "introuvable");
+      const supprimee = transaction(() => {
+        supprimerEnviesDeSection.run(sectionId, liste.id);
+        return supprimerSection.run(sectionId, liste.id).changes === 1;
+      });
+      if (!supprimee) throw erreur(404, "introuvable");
+      publier(liste.id);
+      return envoyerJson(res, 200, { ok: true });
+    },
+
+    // PUT { ordre: [id de section, …] } : nouvel ordre des sections.
+    ordonnerSections(res, compte, listeId, corps) {
+      const liste = exigerListe(compte, listeId);
+      const ordre = Array.isArray(corps.ordre) ? corps.ordre.map(String) : null;
+      const existantes = sectionsDe.all(liste.id).map((s) => s.id);
+      if (!ordre || ordre.length !== existantes.length || !existantes.every((id) => ordre.includes(id))) {
+        throw erreur(400, "ordre_invalide");
+      }
+      transaction(() => ordre.forEach((id, i) => placerSection.run(i, id, liste.id)));
+      publier(liste.id);
       return envoyerJson(res, 200, { ok: true });
     },
 
@@ -136,6 +184,7 @@ export function creerProprietaire({ db, config }) {
       verifierSection(liste.id, v.section_id);
       const id = randomUUID();
       creerEnvie.run(id, liste.id, v.section_id ?? null, v.texte, v.prix ?? null, v.lien ?? null, v.niveau ?? null, v.note ?? null);
+      publier(liste.id);
       return envoyerJson(res, 201, { id });
     },
 
@@ -152,13 +201,33 @@ export function creerProprietaire({ db, config }) {
         envieId,
         liste.id
       );
+      publier(liste.id);
       return envoyerJson(res, 200, { ok: true });
     },
 
     effacerEnvie(res, compte, listeId, envieId) {
       const liste = exigerListe(compte, listeId);
       if (supprimerEnvie.run(envieId, liste.id).changes !== 1) throw erreur(404, "introuvable");
+      publier(liste.id);
       return envoyerJson(res, 200, { ok: true });
+    },
+
+    // POST : reprend la liste de l'ancienne version Firebase. Une seule fois, pour l'adresse prévue.
+    async importerAncienne(res, compte, corps) {
+      if (!importPossible(compte)) throw erreur(403, "import_impossible");
+      const titre = String(corps.titre ?? "").trim().slice(0, 120) || "Ma liste de Noël";
+      let donnees;
+      try {
+        donnees = await lireAncienne(config.importFirebase);
+      } catch (e) {
+        console.error("lecture de l'ancienne version impossible :", e.message);
+        throw erreur(502, "ancienne_version_injoignable");
+      }
+      // Revérifie après l'attente réseau : un double clic ne doit pas importer deux fois.
+      if (!importPossible(compte)) throw erreur(403, "import_impossible");
+      const r = importerFirestore(db, donnees, { titre, email: compte.email });
+      console.log(`liste reprise de l'ancienne version : ${r.envies} envies, ${r.sections} sections`);
+      return envoyerJson(res, 201, { id: r.listeId, envies: r.envies });
     },
   };
 }
