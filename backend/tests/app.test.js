@@ -192,6 +192,39 @@ test("propriétaire : on ne voit pas la liste d'un autre compte", async () => {
   }
 });
 
+test("accueil : indique si l'on est connecté, accepte le « / » final", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const anonyme = await (await fetch(`${base}/`)).text();
+    assert.match(anonyme, /pas connecté/);
+    assert.match(anonyme, /Recevoir un lien de connexion/);
+
+    // Demande par le formulaire de la page d'accueil.
+    const demande = await fetch(`${base}/connexion/demande`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `email=${encodeURIComponent(EMAIL)}`,
+    });
+    assert.equal(demande.status, 200);
+    assert.equal(boite.length, 1);
+
+    const { cookie } = await seConnecter(base, boite);
+    const connecte = await (await fetch(`${base}/`, { headers: { Cookie: cookie } })).text();
+    assert.match(connecte, /Vous êtes connecté/);
+    assert.match(connecte, new RegExp(EMAIL));
+
+    const avecSlash = await fetch(`${base}/api/moi/`, { headers: { Cookie: cookie } });
+    assert.equal(avecSlash.status, 200);
+
+    // Déconnexion par le bouton : retour à l'accueil non connecté.
+    const sortie = await fetch(`${base}/deconnexion`, { method: "POST", headers: { Cookie: cookie }, redirect: "manual" });
+    assert.equal(sortie.status, 303);
+    assert.equal((await fetch(`${base}/api/moi`, { headers: { Cookie: cookie } })).status, 401);
+  } finally {
+    await fermer();
+  }
+});
+
 test("import Firestore : sections dans l'ordre, envies, cases déjà prises", () => {
   const db = ouvrirBase(":memory:");
   const r = importerFirestore(

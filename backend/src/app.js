@@ -1,10 +1,10 @@
 // Routeur HTTP de l'API Wishlist. Aucune dépendance npm : node:http et node:sqlite.
 import { createServer } from "node:http";
-import { creerAuth } from "./auth.js";
+import { creerAuth, page } from "./auth.js";
 import { creerEnvoyeur } from "./email.js";
 import { creerProprietaire } from "./proprietaire.js";
 import { lireConfig } from "./config.js";
-import { envoyerJson, erreur, lireCorps } from "./http.js";
+import { echapperHtml, envoyerHtml, envoyerJson, erreur, lireCorps } from "./http.js";
 
 const UUID = "[a-f0-9-]{36}";
 const TOKEN = "[a-f0-9]{48}";
@@ -50,6 +50,50 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
     "INSERT INTO prises (envie_id, prenom) VALUES (?, ?) ON CONFLICT(envie_id) DO NOTHING"
   );
 
+  const listesDuCompte = db.prepare("SELECT titre, share_token FROM listes WHERE proprietaire_id = ? ORDER BY cree_le");
+
+  // Page d'accueil : dit clairement si l'on est connecté, sinon propose de recevoir un lien.
+  function accueil(req, res) {
+    const compte = auth.compteDe(req);
+    if (!compte) {
+      return envoyerHtml(
+        res,
+        200,
+        page(
+          "Wishlist",
+          `<p>Vous n'êtes pas connecté(e).</p>
+<form method="post" action="/connexion/demande">
+<label for="email">Votre adresse e-mail</label>
+<input type="email" id="email" name="email" required autocomplete="email">
+<button type="submit">Recevoir un lien de connexion</button></form>
+<p>Vous êtes un proche ? Utilisez le lien de la liste qu'on vous a envoyé : aucune connexion n'est nécessaire.</p>`
+        )
+      );
+    }
+    const listes = listesDuCompte.all(compte.id);
+    const liste = listes.length
+      ? `<p>Vos listes (lien à partager avec vos proches) :</p><ul>${listes
+          .map((l) => `<li><strong>${echapperHtml(l.titre)}</strong><br>${echapperHtml(`${config.appUrl}/l/${l.share_token}`)}</li>`)
+          .join("")}</ul>`
+      : "<p>Vous n'avez pas encore de liste.</p>";
+    return envoyerHtml(
+      res,
+      200,
+      page(
+        "Wishlist",
+        `<p>✅ Vous êtes connecté(e) avec <strong>${echapperHtml(compte.email)}</strong>.</p>${liste}
+<p>L'espace complet pour gérer vos envies arrive bientôt.</p>
+<form method="post" action="/deconnexion"><button type="submit" class="discret">Se déconnecter</button></form>`
+      )
+    );
+  }
+
+  // Formulaires HTML : refusés s'ils viennent d'un autre site.
+  function exigerMemeOrigine(req) {
+    const origine = req.headers.origin;
+    if (origine && origine !== origineApp) throw erreur(403, "origine_refusee");
+  }
+
   // Protection contre les requêtes venues d'un autre site : JSON obligatoire et origine vérifiée.
   function exigerJsonMemeOrigine(req) {
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw erreur(415, "json_attendu");
@@ -65,11 +109,13 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
 
   async function traiter(req, res) {
     const url = new URL(req.url, "http://local");
-    const chemin = url.pathname;
+    // « /api/moi/ » et « /api/moi » désignent la même page.
+    const chemin = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
     const methode = req.method;
     let m;
 
     if (methode === "GET" && chemin === "/sante") return envoyerJson(res, 200, { ok: true });
+    if (methode === "GET" && chemin === "/") return accueil(req, res);
 
     const ip = (trustProxy && req.headers["x-forwarded-for"]?.split(",")[0].trim()) || req.socket.remoteAddress || "?";
     if (!limiteGenerale(ip)) return envoyerJson(res, 429, { erreur: "trop_de_requetes" });
@@ -84,6 +130,15 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
     if (chemin === "/connexion" && methode === "POST") {
       if (!limiteConnexion(ip)) return envoyerJson(res, 429, { erreur: "trop_de_requetes" });
       return auth.connecter(res, await lireCorps(req));
+    }
+    if (chemin === "/connexion/demande" && methode === "POST") {
+      if (!limiteConnexion(ip)) return envoyerJson(res, 429, { erreur: "trop_de_requetes" });
+      exigerMemeOrigine(req);
+      return auth.demanderLienFormulaire(res, await lireCorps(req));
+    }
+    if (chemin === "/deconnexion" && methode === "POST") {
+      exigerMemeOrigine(req);
+      return auth.deconnecterFormulaire(req, res);
     }
     if (chemin === "/api/deconnexion" && methode === "POST") {
       exigerJsonMemeOrigine(req);
