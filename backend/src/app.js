@@ -1,18 +1,22 @@
-// Logique HTTP de l'API Wishlist. Aucune dépendance npm : node:http et node:sqlite.
-// Routes phase 1 : santé, lecture publique par lien, cocher « déjà pris » (sans doublon).
+// Routeur HTTP de l'API Wishlist. Aucune dépendance npm : node:http et node:sqlite.
 import { createServer } from "node:http";
+import { creerAuth } from "./auth.js";
+import { creerEnvoyeur } from "./email.js";
+import { creerProprietaire } from "./proprietaire.js";
+import { lireConfig } from "./config.js";
+import { envoyerJson, erreur, lireCorps } from "./http.js";
 
-const TOKEN_RE = /^[a-f0-9]{48}$/;
-const ID_RE = /^[a-f0-9-]{36}$/;
-const MAX_BODY = 4096; // octets
+const UUID = "[a-f0-9-]{36}";
+const TOKEN = "[a-f0-9]{48}";
 
-// Limitation de débit simple, en mémoire : N requêtes par IP et par minute sur les routes publiques.
-function creerLimiteur(max = 60, fenetreMs = 60_000) {
+// Limitation de débit simple, en mémoire : N requêtes par IP et par fenêtre.
+function creerLimiteur(max, fenetreMs = 60_000) {
   const compteurs = new Map();
   return (ip) => {
     const now = Date.now();
     const c = compteurs.get(ip);
     if (!c || now - c.debut > fenetreMs) {
+      if (compteurs.size > 10_000) compteurs.clear();
       compteurs.set(ip, { debut: now, n: 1 });
       return true;
     }
@@ -21,44 +25,13 @@ function creerLimiteur(max = 60, fenetreMs = 60_000) {
   };
 }
 
-function envoyer(res, status, corps) {
-  res.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-  });
-  res.end(JSON.stringify(corps));
-}
-
-function lireCorps(req) {
-  return new Promise((resolve, reject) => {
-    let taille = 0;
-    const morceaux = [];
-    req.on("data", (m) => {
-      taille += m.length;
-      if (taille > MAX_BODY) {
-        reject(Object.assign(new Error("trop_gros"), { status: 413 }));
-        req.destroy();
-        return;
-      }
-      morceaux.push(m);
-    });
-    req.on("end", () => {
-      if (morceaux.length === 0) return resolve({});
-      try {
-        resolve(JSON.parse(Buffer.concat(morceaux).toString("utf8")));
-      } catch {
-        reject(Object.assign(new Error("json"), { status: 400 }));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-// db : instance de DatabaseSync (node:sqlite). trustProxy : vrai derrière Traefik.
-export function creerApp({ db, trustProxy = false }) {
-  const limiter = creerLimiteur();
+// db : instance de DatabaseSync. config : voir config.js. envoyerEmail : remplaçable dans les tests.
+export function creerApp({ db, trustProxy = false, config = lireConfig({}), envoyerEmail }) {
+  const limiteGenerale = creerLimiteur(120);
+  const limiteConnexion = creerLimiteur(10);
+  const auth = creerAuth({ db, config, envoyerEmail: envoyerEmail ?? creerEnvoyeur(config, db) });
+  const proprio = creerProprietaire({ db, config });
+  const origineApp = new URL(config.appUrl).origin;
 
   const requeteListe = db.prepare("SELECT id, titre FROM listes WHERE share_token = ?");
   const requeteEnvies = db.prepare(
@@ -71,57 +44,94 @@ export function creerApp({ db, trustProxy = false }) {
   const requeteSections = db.prepare("SELECT id, nom, position FROM sections WHERE liste_id = ? ORDER BY position, nom");
   const requeteEnvieDeLien = db.prepare(
     `SELECT e.id FROM envies e JOIN listes l ON l.id = e.liste_id
-      WHERE e.id = ? AND l.share_token = ?`
+      WHERE e.id = ? AND l.share_token = ? AND e.recue = 0`
   );
   const requetePrendre = db.prepare(
     "INSERT INTO prises (envie_id, prenom) VALUES (?, ?) ON CONFLICT(envie_id) DO NOTHING"
   );
 
-  async function gererPublique(req, res, token) {
-    const liste = requeteListe.get(token);
-    if (!liste) return envoyer(res, 404, { erreur: "introuvable" });
-    const envies = requeteEnvies.all(liste.id).map((e) => ({ ...e, pris: Boolean(e.pris) }));
-    return envoyer(res, 200, {
-      titre: liste.titre,
-      sections: requeteSections.all(liste.id),
-      envies,
-    });
+  // Protection contre les requêtes venues d'un autre site : JSON obligatoire et origine vérifiée.
+  function exigerJsonMemeOrigine(req) {
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw erreur(415, "json_attendu");
+    const origine = req.headers.origin;
+    if (origine && origine !== origineApp) throw erreur(403, "origine_refusee");
   }
 
-  async function gererPrendre(req, res, token, envieId) {
-    const corps = await lireCorps(req);
-    const prenom = String(corps.prenom ?? "").trim().slice(0, 40) || null;
-
-    if (!requeteEnvieDeLien.get(envieId, token)) return envoyer(res, 404, { erreur: "introuvable" });
-    const r = requetePrendre.run(envieId, prenom);
-    if (r.changes === 1) return envoyer(res, 201, { ok: true });
-    return envoyer(res, 409, { erreur: "deja_pris" });
+  function exigerCompte(req) {
+    const compte = auth.compteDe(req);
+    if (!compte) throw erreur(401, "non_connecte");
+    return compte;
   }
 
   async function traiter(req, res) {
     const url = new URL(req.url, "http://local");
     const chemin = url.pathname;
     const methode = req.method;
+    let m;
 
-    if (methode === "GET" && chemin === "/sante") return envoyer(res, 200, { ok: true });
+    if (methode === "GET" && chemin === "/sante") return envoyerJson(res, 200, { ok: true });
 
     const ip = (trustProxy && req.headers["x-forwarded-for"]?.split(",")[0].trim()) || req.socket.remoteAddress || "?";
-    if (!limiter(ip)) return envoyer(res, 429, { erreur: "trop_de_requetes" });
+    if (!limiteGenerale(ip)) return envoyerJson(res, 429, { erreur: "trop_de_requetes" });
 
-    let m = chemin.match(/^\/api\/listes\/([a-f0-9]{48})$/);
-    if (m && methode === "GET" && TOKEN_RE.test(m[1])) return gererPublique(req, res, m[1]);
+    // ——— Connexion ———
+    if (chemin === "/api/connexion" && methode === "POST") {
+      if (!limiteConnexion(ip)) return envoyerJson(res, 429, { erreur: "trop_de_requetes" });
+      exigerJsonMemeOrigine(req);
+      return auth.demanderLien(res, await lireCorps(req));
+    }
+    if (chemin === "/connexion" && methode === "GET") return auth.pageConnexion(res, url.searchParams.get("jeton") ?? "");
+    if (chemin === "/connexion" && methode === "POST") {
+      if (!limiteConnexion(ip)) return envoyerJson(res, 429, { erreur: "trop_de_requetes" });
+      return auth.connecter(res, await lireCorps(req));
+    }
+    if (chemin === "/api/deconnexion" && methode === "POST") {
+      exigerJsonMemeOrigine(req);
+      return auth.deconnecter(req, res);
+    }
 
-    m = chemin.match(/^\/api\/listes\/([a-f0-9]{48})\/envies\/([a-f0-9-]{36})\/prendre$/);
-    if (m && methode === "POST" && TOKEN_RE.test(m[1]) && ID_RE.test(m[2])) return gererPrendre(req, res, m[1], m[2]);
+    // ——— Propriétaire connecté ———
+    if (chemin === "/api/moi" && methode === "GET") return proprio.moi(res, exigerCompte(req));
+    if (chemin.startsWith("/api/mes-listes")) {
+      const compte = exigerCompte(req);
+      if (methode !== "GET") exigerJsonMemeOrigine(req);
+      const corps = methode === "POST" || methode === "PATCH" ? await lireCorps(req) : {};
 
-    return envoyer(res, 404, { erreur: "introuvable" });
+      if (chemin === "/api/mes-listes" && methode === "POST") return proprio.nouvelleListe(res, compte, corps);
+      if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})$`))) && methode === "GET") return proprio.detailListe(res, compte, m[1]);
+      if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})/sections$`))) && methode === "POST") return proprio.nouvelleSection(res, compte, m[1], corps);
+      if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})/sections/(${UUID})$`))) && methode === "DELETE") return proprio.effacerSection(res, compte, m[1], m[2]);
+      if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})/envies$`))) && methode === "POST") return proprio.nouvelleEnvie(res, compte, m[1], corps);
+      if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})/envies/(${UUID})$`)))) {
+        if (methode === "PATCH") return proprio.modifierEnvie(res, compte, m[1], m[2], corps);
+        if (methode === "DELETE") return proprio.effacerEnvie(res, compte, m[1], m[2]);
+      }
+      return envoyerJson(res, 404, { erreur: "introuvable" });
+    }
+
+    // ——— Proches (lien public) ———
+    if ((m = chemin.match(new RegExp(`^/api/listes/(${TOKEN})$`))) && methode === "GET") {
+      const liste = requeteListe.get(m[1]);
+      if (!liste) return envoyerJson(res, 404, { erreur: "introuvable" });
+      const envies = requeteEnvies.all(liste.id).map((e) => ({ ...e, pris: Boolean(e.pris) }));
+      return envoyerJson(res, 200, { titre: liste.titre, sections: requeteSections.all(liste.id), envies });
+    }
+    if ((m = chemin.match(new RegExp(`^/api/listes/(${TOKEN})/envies/(${UUID})/prendre$`))) && methode === "POST") {
+      const corps = await lireCorps(req);
+      const prenom = String(corps.prenom ?? "").trim().slice(0, 40) || null;
+      if (!requeteEnvieDeLien.get(m[2], m[1])) return envoyerJson(res, 404, { erreur: "introuvable" });
+      if (requetePrendre.run(m[2], prenom).changes === 1) return envoyerJson(res, 201, { ok: true });
+      return envoyerJson(res, 409, { erreur: "deja_pris" });
+    }
+
+    return envoyerJson(res, 404, { erreur: "introuvable" });
   }
 
   return createServer((req, res) => {
     traiter(req, res).catch((err) => {
       const status = err.status ?? 500;
       if (status === 500) console.error("erreur", err);
-      if (!res.headersSent) envoyer(res, status, { erreur: status === 500 ? "interne" : err.message });
+      if (!res.headersSent) envoyerJson(res, status, { erreur: status === 500 ? "interne" : err.message });
     });
   });
 }

@@ -1,13 +1,42 @@
 -- Schéma SQLite (node:sqlite intégré à Node 24, aucune dépendance npm).
--- Idempotent : rejouable sans erreur à chaque démarrage.
+-- Idempotent : rejouable sans erreur à chaque démarrage. Les ajouts de colonnes sont dans db.js (migrer).
 PRAGMA foreign_keys = ON;
+
+-- Comptes propriétaires (adultes, parents). Pas de comptes enfants.
+CREATE TABLE IF NOT EXISTS comptes (
+  id       TEXT PRIMARY KEY,
+  email    TEXT NOT NULL UNIQUE,
+  cree_le  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Liens magiques de connexion : on ne garde que l'empreinte SHA-256 du jeton. Usage unique.
+CREATE TABLE IF NOT EXISTS liens_connexion (
+  hash       TEXT PRIMARY KEY,
+  email      TEXT NOT NULL,
+  expire_le  INTEGER NOT NULL,              -- horodatage en millisecondes
+  utilise    INTEGER NOT NULL DEFAULT 0
+);
+
+-- Sessions : empreinte SHA-256 du cookie.
+CREATE TABLE IF NOT EXISTS sessions (
+  hash       TEXT PRIMARY KEY,
+  compte_id  TEXT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+  expire_le  INTEGER NOT NULL
+);
+
+-- Compteur des e-mails envoyés par jour (Brevo est partagé avec d'autres applications).
+CREATE TABLE IF NOT EXISTS compteur_emails (
+  jour  TEXT PRIMARY KEY,
+  n     INTEGER NOT NULL DEFAULT 0
+);
 
 -- Une liste = une wishlist. share_token : identifiant long et aléatoire, il figure dans le lien public.
 CREATE TABLE IF NOT EXISTS listes (
-  id          TEXT PRIMARY KEY,
-  titre       TEXT NOT NULL,
-  share_token TEXT NOT NULL UNIQUE,
-  cree_le     TEXT NOT NULL DEFAULT (datetime('now'))
+  id               TEXT PRIMARY KEY,
+  titre            TEXT NOT NULL,
+  share_token      TEXT NOT NULL UNIQUE,
+  proprietaire_id  TEXT REFERENCES comptes(id) ON DELETE CASCADE,
+  cree_le          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS sections (
@@ -39,3 +68,4 @@ CREATE TABLE IF NOT EXISTS prises (
 
 CREATE INDEX IF NOT EXISTS envies_liste_idx ON envies(liste_id);
 CREATE INDEX IF NOT EXISTS sections_liste_idx ON sections(liste_id);
+CREATE INDEX IF NOT EXISTS sessions_compte_idx ON sessions(compte_id);

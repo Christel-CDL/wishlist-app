@@ -13,6 +13,13 @@ services:
       NODE_ENV: production
       DATA_DIR: /data
       TRUST_PROXY: "1"
+      APP_URL: https://wishlist.expertform.fr
+      MAIL_FROM: wishlist@expertform.fr              # domaine expertform.fr vérifié chez Brevo
+      MAIL_FROM_NOM: Wishlist
+      EMAIL_QUOTA_JOUR: "50"                        # Brevo est partagé (300/jour au total avec Constats, PENA, SCD)
+      # Variables à saisir dans hPanel (jamais ici) :
+      COMPTES_AUTORISES: ${COMPTES_AUTORISES}        # adresses autorisées à se connecter, séparées par des virgules
+      BREVO_API_KEY: ${BREVO_API_KEY}                # clé API Brevo dédiée « Wishlist – envoi »
     volumes:
       - wishlist-data:/data                       # base SQLite : NE PAS supprimer ce volume
     networks:
