@@ -65,19 +65,31 @@
       <p><button type="button" class="add" id="importer">Reprendre ma liste de l'ancienne version</button></p>
       <p class="or">ou</p>
     </div>
+    <div id="partageesbloc" hidden>
+      <h3>Listes partagées avec vous</h3>
+      <ul class="partagees" id="partageesliste"></ul>
+      <p class="or">Votre propre liste :</p>
+    </div>
     <form id="formpremiere">
       <input type="text" id="nompremiere" maxlength="120" placeholder="Nom de votre liste (ex. Ma liste de Noël)" aria-label="Nom de votre liste">
       <button type="submit" class="add">Créer ma liste</button>
     </form>
   </div>
 
-  <!-- Proche : prénom facultatif -->
+  <!-- Proche : consultation sans compte, ou réservation avec compte -->
   <div class="panelbox" id="guestbar" hidden>
-    <p>Cochez « Je le prends » sur ce que vous offrez : l'envie apparaît aussitôt comme prise pour les autres, sans doublon.</p>
-    <div class="barrow">
-      <input type="text" id="prenom" maxlength="40" placeholder="Votre prénom (facultatif, visible des autres proches)" aria-label="Votre prénom">
-    </div>
+    <p id="guestmsg"></p>
+    <div class="barrow" id="guestact"></div>
   </div>
+
+  <!-- Compte sans prénom : on le demande (il s'affiche aux autres proches) -->
+  <form class="panelbox" id="profil" hidden>
+    <p><strong>Comment vous appelez-vous ?</strong> Votre prénom s'affiche aux autres proches quand vous réservez un cadeau.</p>
+    <div class="barrow">
+      <input type="text" id="profilprenom" maxlength="40" placeholder="Votre prénom" aria-label="Votre prénom" autocomplete="given-name">
+      <button type="submit" class="add small">Enregistrer</button>
+    </div>
+  </form>
 
   <div class="filters" id="filters" hidden>
     <div class="frow"><span class="flabel">Catégorie</span><div class="seg" id="flt-cat" role="group" aria-label="Filtrer par catégorie"></div></div>

@@ -40,6 +40,8 @@
   var filt = { cat: "all", lvl: "0", price: "all" };
   var flux = null;      // EventSource de la mise à jour instantanée
   var lienPartage = ""; // lien à envoyer aux proches
+  var visiteur = { connecte: false, proprietaire: false, prenom: null }; // proche : état de la connexion
+  var moiCourant = null; // propriétaire : réponse de /api/moi
 
   function $(id) { return document.getElementById(id); }
   function status(msg, erreur) { var s = $("status"); s.textContent = msg || ""; s.classList.toggle("erreur", !!erreur); }
@@ -117,15 +119,15 @@
     charger();
   }
 
-  // ——— « Je le prends » (proches) ———
+  // ——— « Je le prends » (proches connectés) ———
   function prendre(it, cb) {
-    var prenom = ($("prenom").value || "").trim().slice(0, 40);
     cb.disabled = true;
-    api("POST", "/api/listes/" + jeton + "/envies/" + it.id + "/prendre", { prenom: prenom }).then(function (r) {
-      var cles = mesCles(); cles[it.id] = r.cle; ecrire("wl_cles", cles);
+    api("POST", "/api/listes/" + jeton + "/envies/" + it.id + "/prendre", {}).then(function () {
       status("C’est noté : « " + it.text + " » est réservé pour vous. Les autres proches le voient aussitôt.");
       charger();
     }, function (e) {
+      if (e.status === 401) { location.href = "/?liste=" + jeton; return; }
+      if (e.message === "prenom_requis") { cb.checked = false; cb.disabled = false; montrerProfil(); return; }
       status(e.status === 409 ? "Quelqu’un vient de prendre cette envie juste avant vous." : "Impossible d’enregistrer pour l’instant. Réessayez dans un moment.", true);
       charger();
     });
@@ -133,13 +135,32 @@
   function rendre(it, cb) {
     var cles = mesCles();
     cb.disabled = true;
-    api("DELETE", "/api/listes/" + jeton + "/envies/" + it.id + "/prendre", { cle: cles[it.id] }).then(function () {
+    // Réservation faite avec un compte : la session suffit. Avant les comptes : la clé gardée dans ce navigateur.
+    api("DELETE", "/api/listes/" + jeton + "/envies/" + it.id + "/prendre", cles[it.id] ? { cle: cles[it.id] } : {}).then(function () {
       delete cles[it.id]; ecrire("wl_cles", cles);
       status("Annulé : « " + it.text + " » est de nouveau disponible.");
       charger();
     }, function () {
       status("Impossible d’annuler pour l’instant.", true);
       charger();
+    });
+  }
+
+  // Prénom du compte : demandé une fois, affiché aux autres proches.
+  function montrerProfil() {
+    var f = $("profil");
+    f.hidden = false;
+    $("profilprenom").focus();
+    f.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  function brancherProfil() {
+    $("profil").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var p = $("profilprenom").value.trim();
+      if (!p) { $("profilprenom").focus(); return; }
+      api("PATCH", "/api/moi", { prenom: p.slice(0, 40) }).then(function () { location.reload(); }, function () {
+        status("Impossible d’enregistrer votre prénom pour l’instant.", true);
+      });
     });
   }
 
@@ -444,9 +465,11 @@
           }
         }
         if (mode === "proche") {
-          if (!it.taken) {
-            tags.appendChild(caseACocher("Je le prends", false, function (cb) { prendre(it, cb); }));
-          } else if (cles[it.id]) {
+          if (visiteur.proprietaire) {
+            // Sa propre liste vue par le lien public : rien à réserver, et « déjà pris » n'est pas envoyé.
+          } else if (!it.taken) {
+            if (visiteur.connecte) tags.appendChild(caseACocher("Je le prends", false, function (cb) { prendre(it, cb); }));
+          } else if (it.aMoi || cles[it.id]) {
             tags.appendChild(caseACocher("Je le prends (décocher pour annuler)", true, function (cb) { rendre(it, cb); }, "mine"));
           } else {
             tags.appendChild(pastille("takenpill", it.prisPar ? "Déjà pris par " + it.prisPar : "Déjà pris"));
@@ -510,9 +533,10 @@
       return {
         id: e.id, section: e.section_id, text: e.texte, price: typeof e.prix === "number" ? e.prix : null,
         link: e.lien || "", level: e.niveau || 1, note: e.note || "", idx: i,
-        taken: !!e.pris, prisPar: e.pris_par || "", recue: !!e.recue
+        taken: !!e.pris, prisPar: e.pris_par || "", aMoi: !!e.a_moi, recue: !!e.recue
       };
     });
+    if (mode === "proche") majBarreProche(d);
     $("meta").hidden = false; $("filters").hidden = false;
     syncSections(); render();
   }
@@ -617,7 +641,7 @@
     var modal = $("partage");
     $("pt-title").textContent = "Partager « " + ($("titre").textContent || "la liste") + " »";
     $("pt-lien").value = lienPartage;
-    $("pt-de").value = lire("wl_signature", "");
+    $("pt-de").value = lire("wl_signature", "") || (moiCourant && moiCourant.prenom) || "";
     ptMessage("");
     modal.hidden = false;
     $("pt-copier").focus();
@@ -696,12 +720,35 @@
   }
 
   // ——— Démarrage : proche ———
+  // Barre du proche : consultation sans compte, réservation avec compte, ou sa propre liste.
+  function bouton(classe, href, texte) {
+    var a = document.createElement("a"); a.className = classe + " small"; a.href = href; a.textContent = texte; return a;
+  }
+  var etatBarre = "";
+  function majBarreProche(d) {
+    visiteur = { connecte: !!d.connecte, proprietaire: !!d.proprietaire, prenom: d.prenom || null };
+    var etat = JSON.stringify(visiteur);
+    if (etat === etatBarre) return; // inchangé : on ne redessine pas
+    etatBarre = etat;
+    var msg = $("guestmsg"), act = $("guestact");
+    act.textContent = "";
+    if (visiteur.proprietaire) {
+      msg.textContent = "C’est votre liste, telle que vos proches la voient. Ce qu’ils ont déjà pris vous reste caché.";
+      act.appendChild(bouton("ghost", "/", "← Modifier ma liste"));
+    } else if (visiteur.connecte) {
+      msg.textContent = "Bonjour" + (visiteur.prenom ? " " + visiteur.prenom : "") + " ! Cochez « Je le prends » sur ce que vous offrez : les autres le voient aussitôt, sans doublon.";
+      act.appendChild(bouton("ghost", "/", "← Toutes mes listes"));
+      $("profil").hidden = !!visiteur.prenom;
+    } else {
+      msg.textContent = "Vous consultez cette liste. Pour réserver un cadeau (« Je le prends »), connectez-vous ou créez votre compte gratuit : vous retrouverez toutes les listes partagées avec vous au même endroit.";
+      act.appendChild(bouton("add", "/?liste=" + jeton, "Créer mon compte ou me connecter"));
+    }
+  }
+
   function demarrerProche() {
     $("guestbar").hidden = false;
     $("share").hidden = false;
-    var prenom = $("prenom");
-    prenom.value = lire("wl_prenom", "");
-    prenom.addEventListener("change", function () { ecrire("wl_prenom", prenom.value.trim().slice(0, 40)); });
+    brancherProfil();
     status("");
     charger().then(ecouter);
   }
@@ -716,7 +763,7 @@
 
   function brancherBarreDuHaut(moi) {
     $("topbar").hidden = false;
-    var ini = initiales(moi.email);
+    var ini = moi.prenom ? moi.prenom.trim().charAt(0).toUpperCase() : initiales(moi.email);
     var authBtn = $("auth");
     $("authtxt").textContent = ini;
     authBtn.setAttribute("aria-label", "Connecté(e) avec " + moi.email + ". Se déconnecter");
@@ -766,10 +813,19 @@
     $("start").hidden = true; $("adder").hidden = false;
     var sel = $("choixliste");
     sel.textContent = "";
+    var g1 = document.createElement("optgroup"); g1.label = "Mes listes";
     moi.listes.forEach(function (x) {
-      var op = document.createElement("option"); op.value = x.id; op.textContent = x.titre; if (x.id === id) op.selected = true; sel.appendChild(op);
+      var op = document.createElement("option"); op.value = x.id; op.textContent = x.titre; if (x.id === id) op.selected = true; g1.appendChild(op);
     });
-    sel.hidden = moi.listes.length < 2;
+    sel.appendChild(g1);
+    if (moi.partagees.length) {
+      var g2 = document.createElement("optgroup"); g2.label = "Partagées avec moi";
+      moi.partagees.forEach(function (x) {
+        var op = document.createElement("option"); op.value = "l:" + x.lien; op.textContent = x.titre + " (" + x.de + ")"; g2.appendChild(op);
+      });
+      sel.appendChild(g2);
+    }
+    sel.hidden = moi.listes.length + moi.partagees.length < 2;
     status("Vos proches cochent « Je le prends », mais vous ne le voyez pas : la surprise est préservée. Touchez le bouton Partager pour inviter vos proches par e-mail ou copier le lien. Appui long sur une section pour la supprimer.");
     charger().then(ecouter);
   }
@@ -780,7 +836,13 @@
       $("ownerbar").hidden = false;
       brancherBarreDuHaut(moi);
 
-      $("choixliste").addEventListener("change", function (e) { ouvrirListe(e.target.value, moi); });
+      moiCourant = moi;
+      brancherProfil();
+      if (!moi.prenom) $("profil").hidden = false;
+      $("choixliste").addEventListener("change", function (e) {
+        var v = e.target.value;
+        if (v.indexOf("l:") === 0) location.href = v.slice(2); else ouvrirListe(v, moi);
+      });
       $("nouvelleliste").addEventListener("click", function () { $("formliste").hidden = false; $("nomliste").focus(); });
       $("annulerliste").addEventListener("click", function () { $("formliste").hidden = true; $("nomliste").value = ""; });
       $("formliste").addEventListener("submit", function (e) {
@@ -792,6 +854,15 @@
       if (!moi.listes.length) {
         $("start").hidden = false;
         $("importbloc").hidden = !moi.import_possible;
+        if (moi.partagees.length) {
+          $("partageesbloc").hidden = false;
+          var ul = $("partageesliste");
+          moi.partagees.forEach(function (x) {
+            var li = document.createElement("li"), a = document.createElement("a"), de = document.createElement("span");
+            a.href = x.lien; a.textContent = x.titre; de.textContent = "de " + x.de;
+            a.appendChild(de); li.appendChild(a); ul.appendChild(li);
+          });
+        }
         $("ownerbar").hidden = true;
         $("wpbtn").hidden = true; // pas de liste, pas de fond à enregistrer
         status("");

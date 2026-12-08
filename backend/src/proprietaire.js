@@ -88,6 +88,14 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
   );
   const supprimerEnvie = db.prepare("DELETE FROM envies WHERE id = ? AND liste_id = ?");
 
+  const listesPartagees = db.prepare(
+    `SELECT l.id, l.titre, l.share_token, c.prenom, c.email
+       FROM acces a JOIN listes l ON l.id = a.liste_id JOIN comptes c ON c.id = l.proprietaire_id
+      WHERE a.compte_id = ? AND l.proprietaire_id <> ? ORDER BY a.ajoute_le`
+  );
+  const retirerAcces = db.prepare("DELETE FROM acces WHERE liste_id = ? AND compte_id = ?");
+  const changerPrenom = db.prepare("UPDATE comptes SET prenom = ? WHERE id = ?");
+
   const lienPublic = (token) => `${config.appUrl}/l/${token}`;
   const importPossible = (compte) =>
     Boolean(config.importFirebase && compte.email === config.importFirebase.email && !dejaImportee.get(compte.id));
@@ -117,7 +125,25 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
   return {
     moi(res, compte) {
       const listes = mesListes.all(compte.id).map((l) => ({ id: l.id, titre: l.titre, lien: lienPublic(l.share_token) }));
-      return envoyerJson(res, 200, { email: compte.email, listes, import_possible: importPossible(compte) });
+      // Nom affiché pour l'auteur d'une liste partagée : son prénom, sinon le début de son adresse.
+      const partagees = listesPartagees.all(compte.id, compte.id).map((l) => ({
+        id: l.id, titre: l.titre, lien: lienPublic(l.share_token), de: l.prenom || l.email.split("@")[0],
+      }));
+      return envoyerJson(res, 200, { email: compte.email, prenom: compte.prenom ?? null, listes, partagees, import_possible: importPossible(compte) });
+    },
+
+    // PATCH /api/moi { prenom }
+    modifierMoi(res, compte, corps) {
+      const prenom = String(corps.prenom ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+      if (!prenom || prenom.length > 40) throw erreur(400, "prenom_invalide");
+      changerPrenom.run(prenom, compte.id);
+      return envoyerJson(res, 200, { ok: true, prenom });
+    },
+
+    // DELETE /api/partagees/:id : retire une liste de « Partagées avec moi ».
+    oublierPartagee(res, compte, listeId) {
+      retirerAcces.run(listeId, compte.id);
+      return envoyerJson(res, 200, { ok: true });
     },
 
     nouvelleListe(res, compte, corps) {
