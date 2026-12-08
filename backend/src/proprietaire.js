@@ -93,6 +93,13 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
        FROM acces a JOIN listes l ON l.id = a.liste_id JOIN comptes c ON c.id = l.proprietaire_id
       WHERE a.compte_id = ? AND l.proprietaire_id <> ? ORDER BY a.ajoute_le`
   );
+  // Avec qui la liste est partagée : contacts invités et comptes qui l'ont ouverte (prénom, sinon début de l'adresse).
+  const invitesDe = db.prepare(
+    "SELECT c.email, c.prenom FROM invitations i JOIN contacts c ON c.id = i.contact_id WHERE i.liste_id = ? ORDER BY i.envoyee_le"
+  );
+  const ouvertePar = db.prepare(
+    "SELECT co.email, co.prenom FROM acces a JOIN comptes co ON co.id = a.compte_id WHERE a.liste_id = ? ORDER BY a.ajoute_le"
+  );
   const retirerAcces = db.prepare("DELETE FROM acces WHERE liste_id = ? AND compte_id = ?");
   const changerPrenom = db.prepare("UPDATE comptes SET prenom = ? WHERE id = ?");
 
@@ -175,7 +182,14 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
     detailListe(res, compte, listeId) {
       const liste = exigerListe(compte, listeId);
       const envies = enviesDe.all(liste.id).map((e) => ({ ...e, recue: Boolean(e.recue) }));
-      return envoyerJson(res, 200, { id: liste.id, titre: liste.titre, fond: liste.fond ?? "cream", lien: lienPublic(liste.share_token), sections: sectionsDe.all(liste.id), envies });
+      const noms = new Map();
+      for (const p of [...invitesDe.all(liste.id), ...ouvertePar.all(liste.id)]) {
+        if (p.email !== compte.email && !noms.has(p.email)) noms.set(p.email, p.prenom || p.email.split("@")[0]);
+      }
+      return envoyerJson(res, 200, {
+        id: liste.id, titre: liste.titre, fond: liste.fond ?? "cream", lien: lienPublic(liste.share_token),
+        partagee_avec: [...noms.values()], sections: sectionsDe.all(liste.id), envies,
+      });
     },
 
     nouvelleSection(res, compte, listeId, corps) {

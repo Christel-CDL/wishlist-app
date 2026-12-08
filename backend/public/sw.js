@@ -1,6 +1,6 @@
 // Service worker minimal : garde l'habillage de l'app (styles, script, icônes) disponible hors connexion.
 // Ne touche jamais aux données (/api), à la connexion ni au flux de mise à jour instantanée.
-const CACHE = "wishlist-v5";
+const CACHE = "wishlist-v6";
 const SHELL = ["/app.css", "/app.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/wallpapers/vagues.svg", "/wallpapers/fleurs.svg", "/wallpapers/coeurs.svg"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
