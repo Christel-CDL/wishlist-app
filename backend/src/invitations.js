@@ -67,6 +67,7 @@ export function creerInvitations({ db, config, envoyerEmail }) {
       const email = String(corps.email ?? "").trim().toLowerCase();
       if (!prenom) throw erreur(400, "prenom_invalide");
       if (email.length > 254 || !EMAIL_RE.test(email)) throw erreur(400, "adresse_invalide");
+      if (email === compte.email) throw erreur(400, "votre_adresse");
       if (contactParEmail.get(compte.id, email)) throw erreur(409, "contact_existant");
       if (compterContacts.get(compte.id).n >= MAX_CONTACTS) throw erreur(400, "trop_de_contacts");
       const id = randomUUID();
@@ -97,6 +98,8 @@ export function creerInvitations({ db, config, envoyerEmail }) {
       const mot = String(corps.message ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim().slice(0, 500);
       const contacts = ids.map((id) => contactDe.get(id, compte.id));
       if (contacts.some((c) => !c)) throw erreur(400, "contact_inconnu");
+      // S'inviter soi-même ne montre rien de plus : la liste reste « ma liste ».
+      if (contacts.some((c) => c.email === compte.email)) throw erreur(400, "votre_adresse");
 
       const envoyes = [];
       const echecs = [];

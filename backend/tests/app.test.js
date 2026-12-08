@@ -392,7 +392,8 @@ test("fond d'écran : choisi par le propriétaire, vu par les proches ; le propr
     const detail = await (await fetch(`${base}/api/mes-listes/${liste.id}`, { headers: { Cookie: cookie } })).json();
     assert.equal(detail.fond, "fleurs");
     assert.equal("pris" in detail.envies[0], false);
-    assert.equal(JSON.stringify(detail).includes("Papi"), false);
+    // « Papi » peut figurer dans « partagée avec », jamais sur les envies (qui a pris quoi reste caché).
+    assert.equal(JSON.stringify(detail.envies).includes("Papi"), false);
 
     for (const f of ["vagues", "fleurs", "coeurs"]) {
       const r = await fetch(`${base}/wallpapers/${f}.svg`);
@@ -604,6 +605,34 @@ test("comptes des proches : invités ou venus d'un lien ; listes partagées dans
     // Retirer une liste de ses « partagées ».
     assert.equal((await fetch(`${base}/api/partagees/${noel.id}`, { method: "DELETE", headers: { Cookie: cousin.cookie } })).status, 200);
     assert.equal((await (await fetch(`${base}/api/moi`, { headers: { Cookie: cousin.cookie } })).json()).partagees.length, 0);
+  } finally {
+    await fermer();
+  }
+});
+
+test("on sait à qui appartient la liste et avec qui elle est partagée ; on ne s'invite pas soi-même", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const { cookie } = await seConnecter(base, boite);
+    await fetch(`${base}/api/moi`, { method: "PATCH", ...json({ prenom: "Christel" }, cookie) });
+    const liste = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Noël" }, cookie) })).json();
+    const token = liste.lien.split("/l/")[1];
+
+    // S'ajouter soi-même au carnet est refusé.
+    assert.equal((await fetch(`${base}/api/mes-contacts`, { method: "POST", ...json({ prenom: "Moi", email: EMAIL.toUpperCase() }, cookie) })).status, 400);
+
+    // Un proche voit le prénom de la propriétaire, jamais son adresse.
+    const anonyme = await (await fetch(`${base}/api/listes/${token}`)).json();
+    assert.equal(anonyme.de, "Christel");
+    assert.equal(JSON.stringify(anonyme).includes(EMAIL), false);
+
+    // La propriétaire voit avec qui sa liste est partagée : invités et proches qui l'ont ouverte.
+    const mamie = await (await fetch(`${base}/api/mes-contacts`, { method: "POST", ...json({ prenom: "Mamie", email: "mamie@example.com" }, cookie) })).json();
+    await fetch(`${base}/api/mes-listes/${liste.id}/invitations`, { method: "POST", ...json({ contacts: [mamie.id], de: "Christel" }, cookie) });
+    await connecterProche(base, boite, "cousin@example.com", token, "Cousin");
+    await connecterProche(base, boite, "mamie@example.com", token);
+    const detail = await (await fetch(`${base}/api/mes-listes/${liste.id}`, { headers: { Cookie: cookie } })).json();
+    assert.deepEqual(detail.partagee_avec, ["Mamie", "Cousin"]);
   } finally {
     await fermer();
   }

@@ -78,7 +78,9 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
   const proprio = creerProprietaire({ db, config, publier: diffuseur.publier, ...(lireAncienne ? { lireAncienne } : {}) });
   const origineApp = new URL(config.appUrl).origin;
 
-  const requeteListe = db.prepare("SELECT id, titre, fond, proprietaire_id FROM listes WHERE share_token = ?");
+  const requeteListe = db.prepare(
+    "SELECT l.id, l.titre, l.fond, l.proprietaire_id, c.prenom AS de FROM listes l LEFT JOIN comptes c ON c.id = l.proprietaire_id WHERE l.share_token = ?"
+  );
   const requeteMaListe = db.prepare("SELECT id FROM listes WHERE id = ? AND proprietaire_id = ?");
   const requeteEnvies = db.prepare(
     `SELECT e.id, e.texte, e.prix, e.lien, e.niveau, e.note, e.section_id,
@@ -254,6 +256,7 @@ ${formulaireDemande(depuisListe ? liste : null)}
       );
       return envoyerJson(res, 200, {
         titre: liste.titre,
+        de: liste.de ?? null, // prénom du propriétaire (jamais son adresse)
         fond: liste.fond ?? "cream",
         sections: requeteSections.all(liste.id),
         envies,

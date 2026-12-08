@@ -537,6 +537,16 @@
       };
     });
     if (mode === "proche") majBarreProche(d);
+    var proprio = $("proprio"), ligne = "";
+    if (mode === "proprio") {
+      var avec = d.partagee_avec || [];
+      ligne = "Ma liste · " + (avec.length ? "partagée avec " + avec.join(", ") : "pas encore partagée (bouton Partager)");
+    } else if (d.proprietaire) {
+      ligne = "Ma liste, telle que mes proches la voient";
+    } else if (d.de) {
+      ligne = "Liste de " + d.de;
+    }
+    proprio.textContent = ligne; proprio.hidden = !ligne;
     $("meta").hidden = false; $("filters").hidden = false;
     syncSections(); render();
   }
@@ -683,7 +693,7 @@
         dessinerContacts(avant); fermerForm();
         ptMessage(c.prenom + " est ajouté(e) à votre carnet.");
       }, function (err) {
-        var msgs = { contact_existant: "Cette adresse est déjà dans votre carnet.", adresse_invalide: "Cette adresse e-mail n’est pas valable.", trop_de_contacts: "Votre carnet est plein (200 contacts)." };
+        var msgs = { votre_adresse: "C’est votre propre adresse : vous voyez déjà cette liste comme propriétaire. Pour essayer comme un proche, utilisez une autre adresse.", contact_existant: "Cette adresse est déjà dans votre carnet.", adresse_invalide: "Cette adresse e-mail n’est pas valable.", trop_de_contacts: "Votre carnet est plein (200 contacts)." };
         ptMessage(msgs[err.message] || "Ajout impossible pour l’instant.", true);
       });
     });
@@ -701,6 +711,7 @@
       ptMessage("");
       api("POST", "/api/mes-listes/" + listeId + "/invitations", { contacts: ids, de: de, message: $("pt-mot").value }).then(function (r) {
         lireInvitations(r.invitations);
+        charger(); // met à jour « partagée avec … » sous le titre
         dessinerContacts(r.echecs);
         var n = r.envoyes.length;
         if (r.echecs.length) {
@@ -712,7 +723,9 @@
         }
       }, function (err) {
         majBoutonEnvoi();
-        ptMessage(err.message === "quota_atteint"
+        ptMessage(err.message === "votre_adresse"
+          ? "Décochez votre propre adresse : vous êtes la propriétaire de cette liste."
+          : err.message === "quota_atteint"
           ? "La limite d’e-mails du jour est atteinte. Réessayez demain, ou copiez le lien."
           : "L’envoi n’a pas fonctionné. Réessayez dans un moment, ou copiez le lien.", true);
       });
@@ -763,8 +776,10 @@
 
   function brancherBarreDuHaut(moi) {
     $("topbar").hidden = false;
-    var ini = moi.prenom ? moi.prenom.trim().charAt(0).toUpperCase() : initiales(moi.email);
+    // Le prénom du compte (ou, à défaut, les initiales de l'adresse) : on sait toujours avec quel compte on est connecté.
+    var ini = moi.prenom ? moi.prenom.trim() : initiales(moi.email);
     var authBtn = $("auth");
+    if (moi.prenom) authBtn.classList.add("nom");
     $("authtxt").textContent = ini;
     authBtn.setAttribute("aria-label", "Connecté(e) avec " + moi.email + ". Se déconnecter");
     authBtn.title = moi.email;
