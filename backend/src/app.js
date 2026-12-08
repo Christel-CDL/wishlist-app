@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { creerAuth, page } from "./auth.js";
 import { creerEnvoyeur } from "./email.js";
+import { creerInvitations } from "./invitations.js";
 import { creerProprietaire } from "./proprietaire.js";
 import { creerDiffuseur } from "./temps-reel.js";
 import { lireConfig } from "./config.js";
@@ -71,7 +72,9 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
   const limiteGenerale = creerLimiteur(240);
   const limiteConnexion = creerLimiteur(10);
   const diffuseur = creerDiffuseur();
-  const auth = creerAuth({ db, config, envoyerEmail: envoyerEmail ?? creerEnvoyeur(config, db) });
+  const envoyeur = envoyerEmail ?? creerEnvoyeur(config, db);
+  const auth = creerAuth({ db, config, envoyerEmail: envoyeur });
+  const invitations = creerInvitations({ db, config, envoyerEmail: envoyeur });
   const proprio = creerProprietaire({ db, config, publier: diffuseur.publier, ...(lireAncienne ? { lireAncienne } : {}) });
   const origineApp = new URL(config.appUrl).origin;
 
@@ -117,9 +120,11 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
     if (origine && origine !== origineApp) throw erreur(403, "origine_refusee");
   }
 
-  // Requêtes JSON du propriétaire : JSON obligatoire et origine vérifiée.
+  // Requêtes JSON du propriétaire : JSON obligatoire (sauf DELETE, sans corps) et origine vérifiée.
+  // Un DELETE venant d'un autre site est de toute façon bloqué par le navigateur (pré-vérification CORS, cookie SameSite).
   function exigerJsonMemeOrigine(req) {
-    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw erreur(415, "json_attendu");
+    const json = String(req.headers["content-type"] ?? "").startsWith("application/json");
+    if (!json && req.method !== "DELETE") throw erreur(415, "json_attendu");
     exigerMemeOrigine(req);
   }
 
@@ -175,6 +180,14 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
 
     // ——— Propriétaire connecté ———
     if (chemin === "/api/moi" && methode === "GET") return proprio.moi(res, exigerCompte(req));
+    if (chemin === "/api/mes-contacts" || chemin.startsWith("/api/mes-contacts/")) {
+      const compte = exigerCompte(req);
+      if (methode !== "GET") exigerJsonMemeOrigine(req);
+      if (chemin === "/api/mes-contacts" && methode === "GET") return invitations.lister(res, compte);
+      if (chemin === "/api/mes-contacts" && methode === "POST") return invitations.ajouter(res, compte, await lireCorps(req));
+      if ((m = chemin.match(new RegExp(`^/api/mes-contacts/(${UUID})$`))) && methode === "DELETE") return invitations.supprimer(res, compte, m[1]);
+      return envoyerJson(res, 404, { erreur: "introuvable" });
+    }
     if (chemin.startsWith("/api/mes-listes")) {
       const compte = exigerCompte(req);
 
@@ -191,6 +204,10 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
       if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})$`)))) {
         if (methode === "GET") return proprio.detailListe(res, compte, m[1]);
         if (methode === "PATCH") return proprio.modifierListe(res, compte, m[1], corps);
+      }
+      if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})/invitations$`)))) {
+        if (methode === "GET") return invitations.historique(res, compte, m[1]);
+        if (methode === "POST") return invitations.envoyer(res, compte, m[1], corps);
       }
       if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})/ordre$`))) && methode === "PUT") return proprio.ordonnerSections(res, compte, m[1], corps);
       if ((m = chemin.match(new RegExp(`^/api/mes-listes/(${UUID})/sections$`))) && methode === "POST") return proprio.nouvelleSection(res, compte, m[1], corps);

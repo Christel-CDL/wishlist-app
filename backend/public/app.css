@@ -319,3 +319,35 @@ li.recue .name { color: var(--muted); text-decoration: line-through; }
   li:not(.editing) .txt { flex: 1 1 100%; }
   li:not(.editing) .price { margin-left: auto; }
 }
+
+/* Panneau « Partager » du propriétaire : lien, carnet de contacts, invitations par e-mail. */
+.modal-card.sharecard { width: min(100%, 460px); max-height: calc(100vh - 32px); overflow-y: auto; text-align: left; display: flex; flex-direction: column; gap: 10px; }
+.sharecard h2 { margin: 0; }
+.sharecard h3 { margin: 8px 0 0; font-size: 1.05rem; }
+.sharehead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sharecard .sharehint { margin: 0; font-size: 0.85rem; color: var(--muted); }
+.sharelink { display: flex; flex-wrap: wrap; gap: 8px; }
+.sharecard input[type="text"], .sharecard input[type="email"], .sharecard textarea {
+  font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--sep);
+  border-radius: 16px; padding: 10px 14px; min-width: 0; box-sizing: border-box; width: 100%;
+}
+.sharelink input { flex: 1 1 200px; width: auto; font-size: 0.85rem; }
+.sharecard textarea { resize: vertical; }
+.sharelabel { font-size: 0.85rem; font-weight: 600; margin-top: 4px; }
+.contacts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.contacts li { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 8px 10px; }
+.contacts label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.contacts input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.contacts .cinfo { min-width: 0; display: flex; flex-direction: column; }
+.contacts .cnom { font-weight: 600; }
+.contacts .cmail { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+.contacts .cetat { font-size: 0.78rem; color: var(--muted); }
+.contacts .cetat.ok { color: var(--pine); font-weight: 600; }
+.contacts .csuppr { flex: none; background: none; border: 0; color: var(--muted); font-size: 1rem; cursor: pointer; padding: 6px; border-radius: 50%; }
+.contacts .csuppr:hover { color: var(--accent); }
+.contactform { display: flex; flex-wrap: wrap; gap: 8px; }
+.contactform input { flex: 1 1 160px; }
+.sharecard .sharemsg { margin: 0; font-size: 0.88rem; min-height: 1.2em; }
+.sharemsg.erreur { color: var(--accent); }
+#pt-ajouter { align-self: flex-start; }
+#pt-envoyer { align-self: stretch; padding: 12px 18px; }

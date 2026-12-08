@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { echapperHtml, envoyerHtml, envoyerJson, lireCookies, rediriger } from "./http.js";
 
 const COOKIE = "wl_session";
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_LIENS_ACTIFS = 3; // par adresse, pour éviter de vider le quota Brevo
 
 export const empreinte = (s) => createHash("sha256").update(s).digest("hex");
