@@ -274,9 +274,10 @@ ${formulaireCode(email, liste)}
     return envoyerJson(res, 200, { ok: true }, fermerSession(req));
   }
 
-  // POST /deconnexion (bouton de la page d'accueil)
-  function deconnecterFormulaire(req, res) {
-    return rediriger(res, "/", fermerSession(req));
+  // POST /deconnexion (formulaire) : avec « liste », renvoie à la connexion depuis cette liste (« Changer de compte »).
+  function deconnecterFormulaire(req, res, corps = {}) {
+    const liste = lireListe(corps);
+    return rediriger(res, liste ? `/?liste=${liste}` : "/", fermerSession(req));
   }
 
   return { demanderLien, demanderLienFormulaire, pageConnexion, connecter, connecterCode, compteDe, deconnecter, deconnecterFormulaire };
