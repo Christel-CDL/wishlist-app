@@ -115,6 +115,42 @@
     </form>
   </div>
 </div>
+<!-- Propriétaire : partager la liste (lien + invitations par e-mail au carnet de contacts) -->
+<div class="modal" id="partage" hidden>
+  <div class="modal-card sharecard" role="dialog" aria-modal="true" aria-labelledby="pt-title">
+    <div class="sharehead">
+      <h2 id="pt-title">Partager la liste</h2>
+      <button type="button" class="ghost small" id="pt-fermer" aria-label="Fermer">✕</button>
+    </div>
+
+    <div class="sharelink">
+      <input type="text" id="pt-lien" readonly aria-label="Lien de la liste">
+      <button type="button" class="ghost small" id="pt-copier">Copier</button>
+      <button type="button" class="ghost small" id="pt-autre" hidden>Autre appli…</button>
+    </div>
+
+    <h3>Inviter par e-mail</h3>
+    <p class="sharehint">Cochez les proches à inviter. Ils reçoivent le lien par e-mail ; s'ils répondent, la réponse arrive dans votre boîte.</p>
+    <ul class="contacts" id="pt-contacts"></ul>
+    <p class="sharehint" id="pt-vide">Votre carnet est vide : ajoutez un premier contact.</p>
+
+    <button type="button" class="linkbtn" id="pt-ajouter">+ Ajouter un contact</button>
+    <form id="pt-form" class="contactform" hidden>
+      <input type="text" id="pt-prenom" maxlength="40" placeholder="Prénom (ex. Mamie)" aria-label="Prénom du contact" autocomplete="off">
+      <input type="email" id="pt-email" maxlength="254" placeholder="Adresse e-mail" aria-label="Adresse e-mail du contact" autocomplete="off">
+      <button type="submit" class="add small">Ajouter</button>
+      <button type="button" class="ghost small" id="pt-annuler">Annuler</button>
+    </form>
+
+    <label class="sharelabel" for="pt-de">De la part de</label>
+    <input type="text" id="pt-de" maxlength="40" placeholder="Votre prénom (ex. Eloïse)">
+    <label class="sharelabel" for="pt-mot">Petit mot (facultatif)</label>
+    <textarea id="pt-mot" maxlength="500" rows="2" placeholder="Ex. Voici mes idées pour Noël !"></textarea>
+
+    <p class="sharemsg" id="pt-msg" role="status"></p>
+    <button type="button" class="add" id="pt-envoyer" disabled>Envoyer l’invitation</button>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

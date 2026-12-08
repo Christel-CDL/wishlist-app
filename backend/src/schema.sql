@@ -66,6 +66,26 @@ CREATE TABLE IF NOT EXISTS prises (
   pris_le    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Carnet de contacts du propriétaire : les proches à qui il envoie ses listes.
+CREATE TABLE IF NOT EXISTS contacts (
+  id         TEXT PRIMARY KEY,
+  compte_id  TEXT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+  prenom     TEXT NOT NULL,
+  email      TEXT NOT NULL,
+  cree_le    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (compte_id, email)
+);
+
+-- Invitations envoyées par e-mail : une ligne par liste et par contact (date du dernier envoi).
+CREATE TABLE IF NOT EXISTS invitations (
+  liste_id    TEXT NOT NULL REFERENCES listes(id) ON DELETE CASCADE,
+  contact_id  TEXT NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  envoyee_le  TEXT NOT NULL,
+  nombre      INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (liste_id, contact_id)
+);
+
 CREATE INDEX IF NOT EXISTS envies_liste_idx ON envies(liste_id);
 CREATE INDEX IF NOT EXISTS sections_liste_idx ON sections(liste_id);
 CREATE INDEX IF NOT EXISTS sessions_compte_idx ON sessions(compte_id);
+CREATE INDEX IF NOT EXISTS contacts_compte_idx ON contacts(compte_id);
