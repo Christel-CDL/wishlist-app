@@ -19,5 +19,6 @@ function migrer(db) {
   ajouterColonne(db, "listes", "proprietaire_id", "TEXT REFERENCES comptes(id) ON DELETE CASCADE");
   ajouterColonne(db, "listes", "origine", "TEXT"); // « firebase » pour une liste reprise de l'ancienne version
   ajouterColonne(db, "prises", "cle_hash", "TEXT"); // empreinte de la clé qui permet d'annuler un « je le prends »
+  ajouterColonne(db, "listes", "fond", "TEXT"); // fond d'écran choisi par le propriétaire, vu par tous
   db.exec("CREATE INDEX IF NOT EXISTS listes_proprietaire_idx ON listes(proprietaire_id)");
 }

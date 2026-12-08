@@ -22,7 +22,10 @@ const TYPES = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
 };
-const FICHIERS = ["app.html", "app.css", "app.js", "sw.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const FICHIERS = [
+  "app.html", "app.css", "app.js", "sw.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
+  "wallpapers/vagues.svg", "wallpapers/fleurs.svg", "wallpapers/coeurs.svg",
+];
 const STATIQUES = new Map(
   FICHIERS.map((nom) => [
     `/${nom}`,
@@ -72,7 +75,7 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
   const proprio = creerProprietaire({ db, config, publier: diffuseur.publier, ...(lireAncienne ? { lireAncienne } : {}) });
   const origineApp = new URL(config.appUrl).origin;
 
-  const requeteListe = db.prepare("SELECT id, titre FROM listes WHERE share_token = ?");
+  const requeteListe = db.prepare("SELECT id, titre, fond FROM listes WHERE share_token = ?");
   const requeteMaListe = db.prepare("SELECT id FROM listes WHERE id = ? AND proprietaire_id = ?");
   const requeteEnvies = db.prepare(
     `SELECT e.id, e.texte, e.prix, e.lien, e.niveau, e.note, e.section_id,
@@ -205,7 +208,7 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
       const liste = requeteListe.get(m[1]);
       if (!liste) return envoyerJson(res, 404, { erreur: "introuvable" });
       const envies = requeteEnvies.all(liste.id).map((e) => ({ ...e, pris: Boolean(e.pris) }));
-      return envoyerJson(res, 200, { titre: liste.titre, sections: requeteSections.all(liste.id), envies });
+      return envoyerJson(res, 200, { titre: liste.titre, fond: liste.fond ?? "cream", sections: requeteSections.all(liste.id), envies });
     }
     if ((m = chemin.match(new RegExp(`^/api/listes/(${TOKEN})/flux$`))) && methode === "GET") {
       const liste = requeteListe.get(m[1]);

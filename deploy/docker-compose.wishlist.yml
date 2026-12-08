@@ -1,6 +1,6 @@
 services:
   wishlist-api:
-    image: ghcr.io/christel-cdl/wishlist:cb5a28261a7df4fdf3eaefab8ef08e1139bc2890
+    image: ghcr.io/christel-cdl/wishlist:4248973381ddef9f0d55a4d0b62d67a07ff64380
     restart: always
     environment:
       NODE_ENV: production

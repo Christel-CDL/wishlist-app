@@ -319,6 +319,34 @@ test("pages : la page des proches et les fichiers de l'application sont servis",
   }
 });
 
+test("fond d'écran : choisi par le propriétaire, vu par les proches ; le propriétaire ne reçoit pas « déjà pris »", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const { cookie } = await seConnecter(base, boite);
+    const liste = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Noël" }, cookie) })).json();
+    const { id: envieId } = await (await fetch(`${base}/api/mes-listes/${liste.id}/envies`, { method: "POST", ...json({ texte: "Livre" }, cookie) })).json();
+    const token = liste.lien.split("/l/")[1];
+
+    assert.equal((await fetch(`${base}/api/mes-listes/${liste.id}`, { method: "PATCH", ...json({ fond: "pirate" }, cookie) })).status, 400);
+    assert.equal((await fetch(`${base}/api/mes-listes/${liste.id}`, { method: "PATCH", ...json({ fond: "fleurs" }, cookie) })).status, 200);
+    assert.equal((await (await fetch(`${base}/api/listes/${token}`)).json()).fond, "fleurs");
+
+    await fetch(`${base}/api/listes/${token}/envies/${envieId}/prendre`, { method: "POST", ...json({ prenom: "Papi" }) });
+    const detail = await (await fetch(`${base}/api/mes-listes/${liste.id}`, { headers: { Cookie: cookie } })).json();
+    assert.equal(detail.fond, "fleurs");
+    assert.equal("pris" in detail.envies[0], false);
+    assert.equal(JSON.stringify(detail).includes("Papi"), false);
+
+    for (const f of ["vagues", "fleurs", "coeurs"]) {
+      const r = await fetch(`${base}/wallpapers/${f}.svg`);
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get("content-type"), "image/svg+xml");
+    }
+  } finally {
+    await fermer();
+  }
+});
+
 test("import Firestore : sections dans l'ordre, envies, cases déjà prises", () => {
   const db = ouvrirBase(":memory:");
   const r = importerFirestore(

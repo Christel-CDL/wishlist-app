@@ -20,7 +20,7 @@ Brief pour les sessions Claude Code. Lire en premier.
 ## Décisions
 - 30/11/2026 : backend sur le VPS (option B) ; sous-domaine `wishlist.expertform.fr` ; e-mails par le **Brevo `expertform.fr`** (partagé, 300/jour au total : plafond propre de 50/jour, `EMAIL_QUOTA_JOUR`), appel direct de l'API Brevo, sans n8n.
 - Connexion par lien magique, seulement pour les adresses de `COMPTES_AUTORISES` (pas d'inscription libre tant que Brevo est partagé). Le lien n'est consommé qu'au clic sur « Me connecter » (POST), pour résister aux antivirus de messagerie.
-- Le propriétaire voit quelles envies sont prises (comme dans la version Firebase), mais pas par qui. Les proches voient le prénom de qui a pris, s'il a été donné.
+- Le propriétaire ne voit pas ce qui est pris (choix d'Eloïse du 01/12/2026). Les proches voient le prénom de qui a pris, s'il a été donné.
 - Une envie marquée « reçue » disparaît de la vue des proches.
 
 ## État
@@ -29,7 +29,8 @@ Brief pour les sessions Claude Code. Lire en premier.
   - « /l/<jeton> » : proches : « Je le prends » avec prénom facultatif, annulation par la même personne (clé gardée dans son navigateur), « Déjà pris par … ».
   - Mise à jour instantanée (SSE, `src/temps-reel.js`) ; une envie reçue disparaît chez les proches.
   - Journal : liens envoyés, connexions, raison des refus de lien.
-- 15 tests ; essai complet dans un navigateur le 30/11/2026 avec les 17 envies d'Eloïse (reprise réelle depuis Firebase, deux onglets, temps réel vérifié).
+- 08/12/2026 : nouveautés de la version Vercel d'Eloïse (commits du 01/12) reportées : style « palette chaude » (crème, tomate, mandarine, bali pool), bandeau dégradé, sections colorées, barre du haut en verre dépoli (initiales + déconnexion confirmée, fond d'écran), 8 fonds d'écran enregistrés par liste (`listes.fond`, vus par les proches), bouton Partager (feuille de partage du téléphone), suppression d'une section par appui long. Le propriétaire ne reçoit plus du tout « déjà pris » (côté serveur, pas seulement masqué). Police des titres : Bagel Fat One non servie (pas de Google Fonts) : repli sur une police système épaisse (`--display-weight: 800`).
+- 16 tests ; essai complet dans un navigateur le 30/11/2026 avec les 17 envies d'Eloïse (reprise réelle depuis Firebase, deux onglets, temps réel vérifié).
 - À faire : sauvegardes ; mise à jour des actions Docker du workflow (avertissement Node 20) ; vérifier le service worker sur le vrai site (le navigateur intégré de l'app le refuse).
 
 ## Décisions ouvertes

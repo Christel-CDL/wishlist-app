@@ -2,7 +2,7 @@
 <html lang="fr"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1F4B3A">
+<meta name="theme-color" content="#FFF6E8">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Wishlist">
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -16,8 +16,26 @@
 <body class="ro">
 
 <main>
+  <!-- Barre du haut (propriétaire) : initiales / déconnexion, choix du fond d'écran -->
+  <div class="bar" id="topbar" hidden>
+    <button type="button" class="pillbtn signed" id="auth">
+      <span id="authtxt">•</span>
+    </button>
+    <span class="spacer"></span>
+    <button type="button" class="pillbtn" id="wpbtn" aria-haspopup="true" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>
+      <span>Fond d’écran</span>
+    </button>
+    <div class="wpsheet" id="wpsheet" role="group" aria-label="Choisir le fond d’écran" hidden></div>
+  </div>
+
   <header>
-    <h1 id="titre">Wishlist</h1>
+    <div class="top">
+      <h1 id="titre">Wishlist</h1>
+      <button type="button" class="sharebtn" id="share" aria-label="Partager la liste" title="Partager" hidden>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M8 7l4-4 4 4"/><path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></svg>
+      </button>
+    </div>
     <div class="meta" id="meta" hidden>
       <span><strong id="days">–</strong> avant le 25 décembre</span>
       <span><strong id="count">0</strong> envies</span>
@@ -26,18 +44,11 @@
     <p class="note" id="status" role="status">Chargement…</p>
   </header>
 
-  <!-- Propriétaire connecté : lien de partage, choix de la liste, déconnexion -->
-  <div class="bar" id="ownerbar" hidden>
-    <p class="who">Connecté(e) avec <strong id="email"></strong></p>
-    <div class="barrow" id="sharerow" hidden>
-      <input type="text" id="sharelink" readonly aria-label="Lien à envoyer à vos proches">
-      <button type="button" class="add small" id="copy">Copier le lien</button>
-    </div>
-    <p class="note" id="sharenote" hidden>Envoyez ce lien à vos proches : ils voient la liste et cochent « Je le prends », sans compte.</p>
+  <!-- Propriétaire : choix de la liste, nouvelle liste -->
+  <div class="panelbox" id="ownerbar" hidden>
     <div class="barrow">
       <select id="choixliste" aria-label="Choisir une liste" hidden></select>
       <button type="button" class="ghost small" id="nouvelleliste">+ Nouvelle liste</button>
-      <form method="post" action="/deconnexion"><button type="submit" class="linkbtn">Se déconnecter</button></form>
     </div>
     <form id="formliste" class="barrow" hidden>
       <input type="text" id="nomliste" maxlength="120" placeholder="Nom de la liste (ex. Anniversaire de Léo)" aria-label="Nom de la nouvelle liste">
@@ -61,7 +72,7 @@
   </div>
 
   <!-- Proche : prénom facultatif -->
-  <div class="bar" id="guestbar" hidden>
+  <div class="panelbox" id="guestbar" hidden>
     <p>Cochez « Je le prends » sur ce que vous offrez : l'envie apparaît aussitôt comme prise pour les autres, sans doublon.</p>
     <div class="barrow">
       <input type="text" id="prenom" maxlength="40" placeholder="Votre prénom (facultatif, visible des autres proches)" aria-label="Votre prénom">
@@ -93,5 +104,17 @@
     </form>
   </div>
 </main>
+
+<div class="modal" id="signout" hidden>
+  <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="so-title" aria-describedby="so-text">
+    <h2 id="so-title">Se déconnecter ?</h2>
+    <p id="so-text">Voulez-vous vraiment vous déconnecter ?</p>
+    <form method="post" action="/deconnexion" class="modal-actions">
+      <button type="button" class="ghost" id="so-no">Annuler</button>
+      <button type="submit" class="add" id="so-yes">Se déconnecter</button>
+    </form>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>
