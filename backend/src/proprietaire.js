@@ -4,6 +4,9 @@ import { envoyerJson, erreur } from "./http.js";
 import { importerFirestore, lireFirestore } from "./import.js";
 
 // Contrôle et nettoyage des champs d'une envie. partiel = vrai pour une modification (champs absents ignorés).
+// Fonds d'écran proposés (mêmes identifiants que dans public/app.js).
+export const FONDS = ["cream", "sunrise", "peach", "mint", "sky", "vagues", "fleurs", "coeurs"];
+
 export function validerEnvie(corps, partiel = false) {
   const v = {};
   const a = (cle) => Object.prototype.hasOwnProperty.call(corps, cle);
@@ -63,10 +66,11 @@ export function validerEnvie(corps, partiel = false) {
 
 export function creerProprietaire({ db, config, publier = () => {}, lireAncienne = lireFirestore }) {
   const mesListes = db.prepare("SELECT id, titre, share_token FROM listes WHERE proprietaire_id = ? ORDER BY cree_le");
-  const maListe = db.prepare("SELECT id, titre, share_token FROM listes WHERE id = ? AND proprietaire_id = ?");
+  const maListe = db.prepare("SELECT id, titre, share_token, fond FROM listes WHERE id = ? AND proprietaire_id = ?");
   const dejaImportee = db.prepare("SELECT 1 FROM listes WHERE proprietaire_id = ? AND origine = 'firebase'");
   const creerListe = db.prepare("INSERT INTO listes (id, titre, share_token, proprietaire_id) VALUES (?, ?, ?, ?)");
   const renommerListe = db.prepare("UPDATE listes SET titre = ? WHERE id = ?");
+  const changerFond = db.prepare("UPDATE listes SET fond = ? WHERE id = ?");
   const sectionsDe = db.prepare("SELECT id, nom, position FROM sections WHERE liste_id = ? ORDER BY position, nom");
   const sectionDeListe = db.prepare("SELECT id FROM sections WHERE id = ? AND liste_id = ?");
   const positionMax = db.prepare("SELECT COALESCE(MAX(position), -1) AS p FROM sections WHERE liste_id = ?");
@@ -75,10 +79,8 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
   const supprimerEnviesDeSection = db.prepare("DELETE FROM envies WHERE section_id = ? AND liste_id = ?");
   const supprimerSection = db.prepare("DELETE FROM sections WHERE id = ? AND liste_id = ?");
   const enviesDe = db.prepare(
-    `SELECT e.id, e.texte, e.prix, e.lien, e.niveau, e.note, e.section_id, e.recue,
-            (p.envie_id IS NOT NULL) AS pris
-       FROM envies e LEFT JOIN prises p ON p.envie_id = e.id
-      WHERE e.liste_id = ? ORDER BY e.cree_le, e.rowid`
+    `SELECT id, texte, prix, lien, niveau, note, section_id, recue
+       FROM envies WHERE liste_id = ? ORDER BY cree_le, rowid`
   );
   const envieDeListe = db.prepare("SELECT id FROM envies WHERE id = ? AND liste_id = ?");
   const creerEnvie = db.prepare(
@@ -127,20 +129,27 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
       return envoyerJson(res, 201, { id, titre, lien: lienPublic(token) });
     },
 
+    // PATCH { titre?, fond? }
     modifierListe(res, compte, listeId, corps) {
       const liste = exigerListe(compte, listeId);
-      const titre = String(corps.titre ?? "").trim();
-      if (!titre || titre.length > 120) throw erreur(400, "titre_invalide");
-      renommerListe.run(titre, liste.id);
+      if (!("titre" in corps) && !("fond" in corps)) throw erreur(400, "rien_a_modifier");
+      if ("fond" in corps && !FONDS.includes(corps.fond)) throw erreur(400, "fond_invalide");
+      let titre = null;
+      if ("titre" in corps) {
+        titre = String(corps.titre ?? "").trim();
+        if (!titre || titre.length > 120) throw erreur(400, "titre_invalide");
+      }
+      if (titre) renommerListe.run(titre, liste.id);
+      if ("fond" in corps) changerFond.run(corps.fond, liste.id);
       publier(liste.id);
       return envoyerJson(res, 200, { ok: true });
     },
 
-    // Le propriétaire voit ce qui est déjà pris (comme dans la version Firebase d'Eloïse), mais pas par qui.
+    // Surprise préservée : le propriétaire ne reçoit jamais l'information « déjà pris » (pas seulement masquée à l'écran).
     detailListe(res, compte, listeId) {
       const liste = exigerListe(compte, listeId);
-      const envies = enviesDe.all(liste.id).map((e) => ({ ...e, recue: Boolean(e.recue), pris: Boolean(e.pris) }));
-      return envoyerJson(res, 200, { id: liste.id, titre: liste.titre, lien: lienPublic(liste.share_token), sections: sectionsDe.all(liste.id), envies });
+      const envies = enviesDe.all(liste.id).map((e) => ({ ...e, recue: Boolean(e.recue) }));
+      return envoyerJson(res, 200, { id: liste.id, titre: liste.titre, fond: liste.fond ?? "cream", lien: lienPublic(liste.share_token), sections: sectionsDe.all(liste.id), envies });
     },
 
     nouvelleSection(res, compte, listeId, corps) {

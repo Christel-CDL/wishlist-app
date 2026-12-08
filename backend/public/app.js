@@ -4,6 +4,26 @@
 (function () {
   "use strict";
 
+  // Fonds d'écran (repris de la version d'Eloïse). Mêmes identifiants que FONDS dans src/proprietaire.js.
+  var WALLPAPERS = [
+    { id: "cream",   name: "Crème",           bg: "none" },
+    { id: "sunrise", name: "Lever de soleil", bg: "linear-gradient(160deg, #FFC247, #F7708B)" },
+    { id: "peach",   name: "Pêche",           bg: "linear-gradient(160deg, #FFD094, #FFE9D6 60%, #FFF6E8)" },
+    { id: "mint",    name: "Menthe",          bg: "linear-gradient(160deg, #BFE8D8, #E8F6EE 60%, #FFF6E8)" },
+    { id: "sky",     name: "Ciel",            bg: "linear-gradient(160deg, #A3DFFF, #DCEFFA 60%, #FFF6E8)" },
+    { id: "vagues",  name: "Vagues",          bg: 'url("/wallpapers/vagues.svg") 0 0 / 200px 200px repeat', thumb: 'url("/wallpapers/vagues.svg") 0 0 / 90px 90px repeat' },
+    { id: "fleurs",  name: "Fleurs",          bg: 'url("/wallpapers/fleurs.svg") 0 0 / 300px 300px repeat', thumb: 'url("/wallpapers/fleurs.svg") 0 0 / 120px 120px repeat' },
+    { id: "coeurs",  name: "Cœurs",           bg: 'url("/wallpapers/coeurs.svg") 0 0 / 190px 190px repeat', thumb: 'url("/wallpapers/coeurs.svg") 0 0 / 80px 80px repeat' }
+  ];
+  function applyWallpaper(id) {
+    var w = WALLPAPERS.filter(function (x) { return x.id === id; })[0] || WALLPAPERS[0];
+    document.documentElement.style.setProperty("--wp", w.bg);
+    ecrire("wl-wp", w.id);
+    Array.prototype.forEach.call(document.querySelectorAll(".wp-opt"), function (b) {
+      var on = b.dataset.id === w.id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
   var STAR_OPTS = [["1", "★☆☆"], ["2", "★★☆"], ["3", "★★★"]];
   var LVL_OPTS = [["0", "Toutes"]].concat(STAR_OPTS);
   var PRICE_OPTS = [["all", "Tous"], ["lt25", "Moins de 25 €"], ["mid", "25 à 100 €"], ["gt100", "Plus de 100 €"], ["none", "Sans prix"]];
@@ -19,9 +39,15 @@
   var editing = null;   // { id, li } : envie en cours de modification
   var filt = { cat: "all", lvl: "0", price: "all" };
   var flux = null;      // EventSource de la mise à jour instantanée
+  var lienPartage = ""; // lien à envoyer aux proches
 
   function $(id) { return document.getElementById(id); }
   function status(msg, erreur) { var s = $("status"); s.textContent = msg || ""; s.classList.toggle("erreur", !!erreur); }
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $("toast"); el.textContent = msg; el.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, 3500);
+  }
 
   // ——— Stockage local (préférences du navigateur, jamais indispensable) ———
   function lire(cle, defaut) { try { var v = localStorage.getItem(cle); return v === null ? defaut : JSON.parse(v); } catch (e) { return defaut; } }
@@ -79,7 +105,8 @@
     remove: function (id) { return api("DELETE", "/api/mes-listes/" + listeId + "/envies/" + id).then(charger, echec); },
     addSection: function (nom) { return api("POST", "/api/mes-listes/" + listeId + "/sections", { nom: nom }).then(charger, echec); },
     removeSection: function (key) { return api("DELETE", "/api/mes-listes/" + listeId + "/sections/" + key).then(charger, echec); },
-    setOrder: function (keys) { return api("PUT", "/api/mes-listes/" + listeId + "/ordre", { ordre: keys }).then(charger, echec); }
+    setOrder: function (keys) { return api("PUT", "/api/mes-listes/" + listeId + "/ordre", { ordre: keys }).then(charger, echec); },
+    setWallpaper: function (id) { return api("PATCH", "/api/mes-listes/" + listeId, { fond: id }).catch(echec); }
   };
   function echec(e) {
     var msgs = {
@@ -222,21 +249,6 @@
     var right = document.createElement("div"); right.className = "sec-right";
     var meta = document.createElement("span"); meta.className = "sec-meta";
     right.appendChild(meta);
-    var delSec = document.createElement("button"); delSec.type = "button"; delSec.className = "linkbtn secdel";
-    delSec.textContent = "Supprimer la section";
-    var armedTimer = null;
-    delSec.addEventListener("click", function () {
-      if (!delSec.classList.contains("armed")) {
-        var n = items.filter(function (i) { return i.section === s.key; }).length;
-        delSec.classList.add("armed");
-        delSec.textContent = n ? "Confirmer (" + n + (n > 1 ? " envies seront supprimées)" : " envie sera supprimée)") : "Confirmer la suppression";
-        armedTimer = setTimeout(function () { delSec.classList.remove("armed"); delSec.textContent = "Supprimer la section"; }, 4000);
-      } else {
-        clearTimeout(armedTimer);
-        store.removeSection(s.key);
-      }
-    });
-    right.appendChild(delSec);
     var arrows = document.createElement("span"); arrows.className = "arrows";
     var up = document.createElement("button"); up.type = "button"; up.className = "del edit"; up.textContent = "↑";
     up.setAttribute("aria-label", "Monter la section " + s.name);
@@ -295,6 +307,36 @@
     });
 
     sec.appendChild(head); sec.appendChild(ul); sec.appendChild(form);
+
+    // Appui long sur la carte : propose de supprimer la section (propriétaire uniquement, comme chez Eloïse).
+    var pressTimer = null, px = 0, py = 0, confirmEl = null;
+    function stopPress() { clearTimeout(pressTimer); pressTimer = null; }
+    function closeConfirm() { if (confirmEl) { confirmEl.remove(); confirmEl = null; } }
+    function askDelete() {
+      if (confirmEl || mode !== "proprio") return;
+      var n = items.filter(function (i) { return i.section === s.key; }).length;
+      confirmEl = document.createElement("div"); confirmEl.className = "confirm"; confirmEl.setAttribute("role", "alertdialog");
+      var msg = document.createElement("p"); msg.className = "confirm-msg";
+      msg.textContent = "Supprimer la section « " + s.name + " »" + (n ? " et ses " + n + (n > 1 ? " envies" : " envie") : "") + " ?";
+      var yes = document.createElement("button"); yes.type = "button"; yes.className = "add"; yes.textContent = "Supprimer";
+      var no = document.createElement("button"); no.type = "button"; no.className = "ghost"; no.textContent = "Annuler";
+      var dismiss = setTimeout(closeConfirm, 8000);
+      no.addEventListener("click", function () { clearTimeout(dismiss); closeConfirm(); });
+      yes.addEventListener("click", function () { clearTimeout(dismiss); closeConfirm(); store.removeSection(s.key); });
+      confirmEl.appendChild(msg); confirmEl.appendChild(yes); confirmEl.appendChild(no);
+      sec.insertBefore(confirmEl, head.nextSibling);
+      no.focus();
+      if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+    }
+    sec.addEventListener("pointerdown", function (e) {
+      if (mode !== "proprio" || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (e.target.closest && e.target.closest("button, a, input, select, textarea, label, form, .confirm")) return;
+      px = e.clientX; py = e.clientY; stopPress();
+      pressTimer = setTimeout(function () { pressTimer = null; askDelete(); }, 600);
+    });
+    sec.addEventListener("pointermove", function (e) { if (pressTimer && (Math.abs(e.clientX - px) > 10 || Math.abs(e.clientY - py) > 10)) stopPress(); });
+    ["pointerup", "pointercancel", "pointerleave", "scroll"].forEach(function (ev) { sec.addEventListener(ev, stopPress); });
+    sec.addEventListener("contextmenu", function (e) { if (mode === "proprio" && !(e.target.closest && e.target.closest("input, textarea"))) e.preventDefault(); });
     root.appendChild(sec);
     refs[s.key] = { el: sec, title: h, ul: ul, meta: meta, up: up, down: down };
   }
@@ -362,6 +404,7 @@
       // Côté proches, une section vide n'a pas d'intérêt.
       if (mode === "proche" && !list.length) r.el.hidden = true;
       r.up.disabled = idx === 0; r.down.disabled = idx === sections.length - 1;
+      r.el.dataset.tint = String(idx % 5);
 
       r.ul.textContent = "";
       if (!shown.length) {
@@ -409,7 +452,7 @@
             tags.appendChild(pastille("takenpill", it.prisPar ? "Déjà pris par " + it.prisPar : "Déjà pris"));
           }
         } else {
-          if (it.taken && !it.recue) tags.appendChild(pastille("takenpill", "Déjà pris"));
+          // Propriétaire : le serveur n'envoie pas « déjà pris » (surprise préservée).
           tags.appendChild(caseACocher(it.recue ? "Reçu ✓" : "Reçu", it.recue, function (cb) { store.update(it.id, { recue: cb.checked }); }));
         }
         tx.appendChild(tags);
@@ -461,6 +504,7 @@
   function appliquer(d) {
     $("titre").textContent = d.titre;
     document.title = d.titre + " · Wishlist";
+    applyWallpaper(d.fond);
     sections = d.sections.map(function (s) { return { key: s.id, name: s.nom }; });
     items = d.envies.map(function (e, i) {
       return {
@@ -492,9 +536,28 @@
     flux.addEventListener("maj", function () { charger(); });
   }
 
+  // ——— Partager (repris d'Eloïse) : feuille de partage du téléphone, sinon copie du lien ———
+  function partager() {
+    var url = lienPartage || location.href;
+    var titre = $("titre").textContent || "Wishlist";
+    if (navigator.share) {
+      navigator.share({ title: titre, text: titre, url: url }).catch(function (e) {
+        if (!e || e.name !== "AbortError") copier(url);
+      });
+      return;
+    }
+    copier(url);
+  }
+  function copier(url) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () { toast("Lien copié : collez-le dans un message à vos proches."); }, function () { toast(url); });
+    } else { toast(url); }
+  }
+
   // ——— Démarrage : proche ———
   function demarrerProche() {
     $("guestbar").hidden = false;
+    $("share").hidden = false;
     var prenom = $("prenom");
     prenom.value = lire("wl_prenom", "");
     prenom.addEventListener("change", function () { ecrire("wl_prenom", prenom.value.trim().slice(0, 40)); });
@@ -503,11 +566,62 @@
   }
 
   // ——— Démarrage : propriétaire ———
+  // Initiales affichées dans la barre du haut, déduites de l'adresse (eloise.guerci@… → EG).
+  function initiales(email) {
+    var parts = String(email || "").split("@")[0].split(/[._\-+]+/).filter(function (w) { return w; });
+    if (!parts.length) return "•";
+    return (parts[0].charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
+  }
+
+  function brancherBarreDuHaut(moi) {
+    $("topbar").hidden = false;
+    var ini = initiales(moi.email);
+    var authBtn = $("auth");
+    $("authtxt").textContent = ini;
+    authBtn.setAttribute("aria-label", "Connecté(e) avec " + moi.email + ". Se déconnecter");
+    authBtn.title = moi.email;
+
+    // Déconnexion avec confirmation.
+    var modal = $("signout"), soNo = $("so-no"), soYes = $("so-yes");
+    function fermer() { modal.hidden = true; authBtn.focus(); }
+    authBtn.addEventListener("click", function () { modal.hidden = false; soNo.focus(); });
+    soNo.addEventListener("click", fermer);
+    modal.addEventListener("click", function (e) { if (e.target === modal) fermer(); });
+    document.addEventListener("keydown", function (e) {
+      if (modal.hidden) return;
+      if (e.key === "Escape") fermer();
+      else if (e.key === "Tab") { e.preventDefault(); (document.activeElement === soNo ? soYes : soNo).focus(); }
+    });
+
+    // Choix du fond d'écran, enregistré pour la liste : tous les proches le voient.
+    var sheet = $("wpsheet"), wpbtn = $("wpbtn");
+    WALLPAPERS.forEach(function (w) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "wp-opt"; b.dataset.id = w.id;
+      var pv = document.createElement("span"); pv.className = "wp-prev"; pv.style.background = w.thumb || (w.bg === "none" ? "var(--bg)" : w.bg);
+      var nm = document.createElement("span"); nm.className = "wp-name"; nm.textContent = w.name;
+      b.appendChild(pv); b.appendChild(nm);
+      b.addEventListener("click", function (e) {
+        e.stopPropagation(); applyWallpaper(w.id);
+        if (listeId) store.setWallpaper(w.id);
+      });
+      sheet.appendChild(b);
+    });
+    applyWallpaper(lire("wl-wp", "cream"));
+    function fermerFonds() { sheet.hidden = true; wpbtn.setAttribute("aria-expanded", "false"); }
+    wpbtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      sheet.hidden = !sheet.hidden; wpbtn.setAttribute("aria-expanded", sheet.hidden ? "false" : "true");
+    });
+    sheet.addEventListener("click", function (e) { e.stopPropagation(); });
+    document.addEventListener("click", fermerFonds);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") fermerFonds(); });
+  }
+
   function ouvrirListe(id, moi) {
     listeId = id; ecrire("wl_liste", id);
     var l = moi.listes.filter(function (x) { return x.id === id; })[0];
-    $("sharelink").value = l ? l.lien : "";
-    $("sharerow").hidden = false; $("sharenote").hidden = false;
+    lienPartage = l ? l.lien : "";
+    $("share").hidden = false; $("wpbtn").hidden = false;
     $("start").hidden = true; $("adder").hidden = false;
     var sel = $("choixliste");
     sel.textContent = "";
@@ -515,7 +629,7 @@
       var op = document.createElement("option"); op.value = x.id; op.textContent = x.titre; if (x.id === id) op.selected = true; sel.appendChild(op);
     });
     sel.hidden = moi.listes.length < 2;
-    status("");
+    status("Vos proches cochent « Je le prends », mais vous ne le voyez pas : la surprise est préservée. Touchez le bouton Partager pour leur envoyer le lien. Appui long sur une section pour la supprimer.");
     charger().then(ecouter);
   }
 
@@ -523,15 +637,9 @@
     document.body.classList.remove("ro");
     api("GET", "/api/moi").then(function (moi) {
       $("ownerbar").hidden = false;
-      $("email").textContent = moi.email;
+      brancherBarreDuHaut(moi);
 
-      $("copy").addEventListener("click", function () {
-        var champ = $("sharelink");
-        var fait = function () { status("Lien copié. Collez-le dans un message à vos proches."); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(champ.value).then(fait, function () { champ.select(); });
-        else { champ.select(); try { document.execCommand("copy"); fait(); } catch (e) {} }
-      });
-      $("choixliste").addEventListener("change", function (e) { location.hash = ""; ouvrirListe(e.target.value, moi); });
+      $("choixliste").addEventListener("change", function (e) { ouvrirListe(e.target.value, moi); });
       $("nouvelleliste").addEventListener("click", function () { $("formliste").hidden = false; $("nomliste").focus(); });
       $("annulerliste").addEventListener("click", function () { $("formliste").hidden = true; $("nomliste").value = ""; });
       $("formliste").addEventListener("submit", function (e) {
@@ -543,7 +651,8 @@
       if (!moi.listes.length) {
         $("start").hidden = false;
         $("importbloc").hidden = !moi.import_possible;
-        $("nouvelleliste").hidden = true;
+        $("ownerbar").hidden = true;
+        $("wpbtn").hidden = true; // pas de liste, pas de fond à enregistrer
         status("");
         $("formpremiere").addEventListener("submit", function (e) {
           e.preventDefault();
@@ -578,6 +687,7 @@
       store.addSection(name.slice(0, 30));
       input.value = ""; form.hidden = true; btn.hidden = false;
     });
+    $("share").addEventListener("click", partager);
     $("freset").addEventListener("click", function () { filt = { cat: "all", lvl: "0", price: "all" }; render(); });
     document.addEventListener("click", closeMenus);
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenus(); });
@@ -586,6 +696,7 @@
   }
 
   function init() {
+    applyWallpaper(lire("wl-wp", "cream")); // dernier fond vu, en attendant celui de la liste
     wireStatic(); countdown();
     if (mode === "proche") demarrerProche(); else demarrerProprio();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function () {});
