@@ -25,6 +25,9 @@ export function creerInvitations({ db, config, envoyerEmail }) {
      ON CONFLICT (liste_id, contact_id) DO UPDATE SET envoyee_le = excluded.envoyee_le, nombre = nombre + 1`
   );
 
+  const compteParEmail = db.prepare("SELECT id FROM comptes WHERE email = ?");
+  const ajouterAcces = db.prepare("INSERT OR IGNORE INTO acces (liste_id, compte_id) VALUES (?, ?)");
+
   function exigerListe(compte, listeId) {
     const liste = maListe.get(listeId, compte.id);
     if (!liste) throw erreur(404, "introuvable");
@@ -37,7 +40,8 @@ export function creerInvitations({ db, config, envoyerEmail }) {
       `Bonjour ${contact.prenom},\n\n${de} vous invite à voir sa liste « ${liste.titre} ».\n` +
       (mot ? `\n${mot}\n` : "") +
       `\nOuvrir la liste : ${lien}\n\n` +
-      `Cochez « Je le prends » sur ce que vous comptez offrir : les autres le verront aussitôt, sans doublon. Aucun compte n'est nécessaire.\n\n` +
+      `Vous pouvez consulter la liste sans compte. Pour réserver un cadeau (« Je le prends », visible aussitôt par les autres, sans doublon), ` +
+      `connectez-vous avec cette adresse e-mail : votre compte gratuit est créé tout seul, et toutes les listes partagées avec vous seront au même endroit.\n\n` +
       `Pour répondre à ${de}, répondez simplement à cet e-mail.`;
     const h = echapperHtml;
     const html =
@@ -45,7 +49,8 @@ export function creerInvitations({ db, config, envoyerEmail }) {
       `<p>${h(de)} vous invite à voir sa liste « <strong>${h(liste.titre)}</strong> ».</p>` +
       (mot ? `<p style="white-space:pre-line;border-left:3px solid #F7708B;padding-left:10px">${h(mot)}</p>` : "") +
       `<p><a href="${h(lien)}" style="display:inline-block;background:#F7708B;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600">Ouvrir la liste</a></p>` +
-      `<p>Cochez « Je le prends » sur ce que vous comptez offrir : les autres le verront aussitôt, sans doublon. Aucun compte n'est nécessaire.</p>` +
+      `<p>Vous pouvez consulter la liste sans compte. Pour réserver un cadeau (« Je le prends », visible aussitôt par les autres, sans doublon), ` +
+      `connectez-vous avec cette adresse e-mail : votre compte gratuit est créé tout seul, et toutes les listes partagées avec vous seront au même endroit.</p>` +
       `<p style="color:#777">Pour répondre à ${h(de)}, répondez simplement à cet e-mail.</p>`;
     return { sujet: `${de} vous partage sa liste « ${liste.titre} »`, texte, html };
   }
@@ -110,6 +115,9 @@ export function creerInvitations({ db, config, envoyerEmail }) {
             reserve: RESERVE_CONNEXION,
           });
           noterInvitation.run(liste.id, contact.id, new Date().toISOString());
+          // Déjà membre : la liste apparaît tout de suite dans ses « Partagées avec moi ».
+          const membre = compteParEmail.get(contact.email);
+          if (membre && membre.id !== compte.id) ajouterAcces.run(liste.id, membre.id);
           envoyes.push(contact.id);
         } catch (e) {
           if (e.quota) quotaAtteint = true;

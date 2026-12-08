@@ -2,7 +2,7 @@
 // Lancement : npm test (dans backend/)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { creerApp } from "../src/app.js";
 import { lireConfig } from "../src/config.js";
 import { ouvrirBase } from "../src/db.js";
@@ -57,13 +57,33 @@ async function seConnecter(base, boite) {
   return { cookie: r.headers.get("set-cookie").split(";")[0], jeton };
 }
 
+// Un proche crée son compte depuis le lien de la liste, puis indique son prénom.
+async function connecterProche(base, boite, email, token, prenom) {
+  await fetch(`${base}/api/connexion`, { method: "POST", ...json({ email, liste: token }) });
+  const mail = boite.findLast((m) => m.a === email);
+  assert.ok(mail, `aucun e-mail pour ${email}`);
+  const jeton = mail.texte.match(/jeton=([a-f0-9]{64})/)[1];
+  const r = await fetch(`${base}/connexion`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `jeton=${jeton}`,
+    redirect: "manual",
+  });
+  assert.equal(r.status, 303);
+  const cookie = r.headers.get("set-cookie").split(";")[0];
+  if (prenom) assert.equal((await fetch(`${base}/api/moi`, { method: "PATCH", ...json({ prenom }, cookie) })).status, 200);
+  return { cookie, redirection: r.headers.get("location") };
+}
+
 test("un seul cochage par envie, le second reçoit 409", async () => {
   const { db, token, envieId } = preparer();
-  const { base, fermer } = await demarrer(db);
+  const { base, boite, fermer } = await demarrer(db);
   try {
+    const tante = await connecterProche(base, boite, "tante@example.com", token, "Tante");
+    const oncle = await connecterProche(base, boite, "oncle@example.com", token, "Oncle");
     const url = `${base}/api/listes/${token}/envies/${envieId}/prendre`;
-    const premier = await fetch(url, { method: "POST", ...json({ prenom: "Tante" }) });
-    const second = await fetch(url, { method: "POST", ...json({ prenom: "Oncle" }) });
+    const premier = await fetch(url, { method: "POST", ...json({}, tante.cookie) });
+    const second = await fetch(url, { method: "POST", ...json({}, oncle.cookie) });
     assert.equal(premier.status, 201);
     assert.equal(second.status, 409);
   } finally {
@@ -90,7 +110,8 @@ test("un jeton mal formé ou inconnu ne révèle rien", async () => {
   try {
     assert.equal((await fetch(`${base}/api/listes/abc`)).status, 404);
     assert.equal((await fetch(`${base}/api/listes/${"f".repeat(48)}`)).status, 404);
-    assert.equal((await fetch(`${base}/api/listes/${"f".repeat(48)}/envies/${envieId}/prendre`, { method: "POST" })).status, 404);
+    // Sans compte, la réservation est refusée avant même de chercher la liste.
+    assert.equal((await fetch(`${base}/api/listes/${"f".repeat(48)}/envies/${envieId}/prendre`, { method: "POST" })).status, 401);
   } finally {
     await fermer();
   }
@@ -204,8 +225,8 @@ test("accueil : indique si l'on est connecté, accepte le « / » final", async 
   const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
   try {
     const anonyme = await (await fetch(`${base}/`)).text();
-    assert.match(anonyme, /pas connecté/);
-    assert.match(anonyme, /Recevoir un lien de connexion/);
+    assert.match(anonyme, /Connectez-vous/);
+    assert.match(anonyme, /Recevoir mon code de connexion/);
 
     // Demande par le formulaire de la page d'accueil.
     const demande = await fetch(`${base}/connexion/demande`, {
@@ -234,16 +255,45 @@ test("accueil : indique si l'on est connecté, accepte le « / » final", async 
   }
 });
 
-test("proches : seule la personne qui a pris peut annuler, avec sa clé", async () => {
+test("proches : sans compte on consulte seulement ; seule la personne qui a pris peut annuler", async () => {
   const { db, token, envieId } = preparer();
+  const { base, boite, fermer } = await demarrer(db);
+  try {
+    const url = `${base}/api/listes/${token}/envies/${envieId}/prendre`;
+    const anonyme = await (await fetch(`${base}/api/listes/${token}`)).json();
+    assert.equal(anonyme.connecte, false);
+    assert.equal((await fetch(url, { method: "POST", ...json({}) })).status, 401);
+
+    const sansPrenom = await connecterProche(base, boite, "neveu@example.com", token);
+    assert.equal((await fetch(url, { method: "POST", ...json({}, sansPrenom.cookie) })).status, 400);
+
+    const tante = await connecterProche(base, boite, "tante@example.com", token, "Tante");
+    const oncle = await connecterProche(base, boite, "oncle@example.com", token, "Oncle");
+    assert.equal((await fetch(url, { method: "POST", ...json({}, tante.cookie) })).status, 201);
+    const vueTante = await (await fetch(`${base}/api/listes/${token}`, { headers: { Cookie: tante.cookie } })).json();
+    const vueOncle = await (await fetch(`${base}/api/listes/${token}`, { headers: { Cookie: oncle.cookie } })).json();
+    assert.equal(vueTante.envies[0].a_moi, true);
+    assert.equal(vueOncle.envies[0].a_moi, false);
+    assert.equal(vueOncle.envies[0].pris_par, "Tante");
+    assert.equal(JSON.stringify(vueOncle).includes("tante@example.com"), false);
+
+    assert.equal((await fetch(url, { method: "DELETE", ...json({}, oncle.cookie) })).status, 403);
+    assert.equal((await fetch(url, { method: "DELETE", ...json({}, tante.cookie) })).status, 200);
+    assert.equal((await fetch(url, { method: "POST", ...json({}, oncle.cookie) })).status, 201);
+  } finally {
+    await fermer();
+  }
+});
+
+test("proches : une réservation faite avant les comptes s'annule toujours avec sa clé", async () => {
+  const { db, token, envieId } = preparer();
+  const cle = randomBytes(24).toString("hex");
+  db.prepare("INSERT INTO prises (envie_id, prenom, cle_hash) VALUES (?, ?, ?)").run(envieId, "Tante", createHash("sha256").update(cle).digest("hex"));
   const { base, fermer } = await demarrer(db);
   try {
     const url = `${base}/api/listes/${token}/envies/${envieId}/prendre`;
-    const { cle } = await (await fetch(url, { method: "POST", ...json({ prenom: "Tante" }) })).json();
-    assert.match(cle, /^[a-f0-9]{48}$/);
     assert.equal((await fetch(url, { method: "DELETE", ...json({ cle: "0".repeat(48) }) })).status, 403);
     assert.equal((await fetch(url, { method: "DELETE", ...json({ cle }) })).status, 200);
-    assert.equal((await fetch(url, { method: "POST", ...json({ prenom: "Oncle" }) })).status, 201);
   } finally {
     await fermer();
   }
@@ -251,14 +301,15 @@ test("proches : seule la personne qui a pris peut annuler, avec sa clé", async 
 
 test("temps réel : un proche qui prend une envie prévient les pages ouvertes", async () => {
   const { db, token, envieId } = preparer();
-  const { base, fermer } = await demarrer(db);
+  const { base, boite, fermer } = await demarrer(db);
+  const tante = await connecterProche(base, boite, "tante@example.com", token, "Tante");
   const ctrl = new AbortController();
   try {
     const flux = await fetch(`${base}/api/listes/${token}/flux`, { signal: ctrl.signal });
     assert.equal(flux.headers.get("content-type"), "text/event-stream; charset=utf-8");
     const lecteur = flux.body.getReader();
     await lecteur.read(); // « retry: 5000 »
-    await fetch(`${base}/api/listes/${token}/envies/${envieId}/prendre`, { method: "POST", ...json({}) });
+    await fetch(`${base}/api/listes/${token}/envies/${envieId}/prendre`, { method: "POST", ...json({}, tante.cookie) });
     const { value } = await lecteur.read();
     assert.match(new TextDecoder().decode(value), /event: maj/);
   } finally {
@@ -331,7 +382,13 @@ test("fond d'écran : choisi par le propriétaire, vu par les proches ; le propr
     assert.equal((await fetch(`${base}/api/mes-listes/${liste.id}`, { method: "PATCH", ...json({ fond: "fleurs" }, cookie) })).status, 200);
     assert.equal((await (await fetch(`${base}/api/listes/${token}`)).json()).fond, "fleurs");
 
-    await fetch(`${base}/api/listes/${token}/envies/${envieId}/prendre`, { method: "POST", ...json({ prenom: "Papi" }) });
+    const papi = await connecterProche(base, boite, "papi@example.com", token, "Papi");
+    assert.equal((await fetch(`${base}/api/listes/${token}/envies/${envieId}/prendre`, { method: "POST", ...json({}, papi.cookie) })).status, 201);
+    // Le propriétaire ne peut pas réserver sur sa liste, et ne voit pas « déjà pris » même par le lien public.
+    assert.equal((await fetch(`${base}/api/listes/${token}/envies/${envieId}/prendre`, { method: "POST", ...json({}, cookie) })).status, 403);
+    const vuePublique = await (await fetch(`${base}/api/listes/${token}`, { headers: { Cookie: cookie } })).json();
+    assert.equal(vuePublique.proprietaire, true);
+    assert.equal(JSON.stringify(vuePublique).includes("Papi"), false);
     const detail = await (await fetch(`${base}/api/mes-listes/${liste.id}`, { headers: { Cookie: cookie } })).json();
     assert.equal(detail.fond, "fleurs");
     assert.equal("pris" in detail.envies[0], false);
@@ -472,5 +529,82 @@ test("invitations : limite d'e-mails du jour atteinte, rien n'est noté comme en
   } finally {
     console.log = log;
     await new Promise((r) => server.close(r));
+  }
+});
+
+test("connexion par code : le bon code connecte, cinq erreurs bloquent le code", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  const form = (corps) => ({ method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(corps).toString(), redirect: "manual" });
+  try {
+    await fetch(`${base}/connexion/demande`, form({ email: EMAIL }));
+    const code = boite.at(-1).texte.match(/Wishlist : (\d{3}) (\d{3})/).slice(1).join("");
+    const faux = code === "000000" ? "111111" : "000000";
+    assert.equal((await fetch(`${base}/connexion/code`, form({ email: EMAIL, code: faux }))).status, 400);
+    const ok = await fetch(`${base}/connexion/code`, form({ email: EMAIL, code: `${code.slice(0, 3)} ${code.slice(3)}` }));
+    assert.equal(ok.status, 303);
+    assert.equal(ok.headers.get("location"), "/");
+    // Le code ne sert qu'une fois.
+    assert.equal((await fetch(`${base}/connexion/code`, form({ email: EMAIL, code }))).status, 400);
+  } finally {
+    await fermer();
+  }
+  // Nouveau serveur (la limite de 10 essais par minute et par adresse IP compte aussi).
+  const deux = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const { base, boite } = deux;
+    await fetch(`${base}/connexion/demande`, form({ email: EMAIL }));
+    const code2 = boite.at(-1).texte.match(/Wishlist : (\d{3}) (\d{3})/).slice(1).join("");
+    const faux2 = code2 === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) await fetch(`${base}/connexion/code`, form({ email: EMAIL, code: faux2 }));
+    assert.equal((await fetch(`${base}/connexion/code`, form({ email: EMAIL, code: code2 }))).status, 400);
+  } finally {
+    await deux.fermer();
+  }
+});
+
+test("comptes des proches : invités ou venus d'un lien ; listes partagées dans les deux sens", async () => {
+  const db = ouvrirBase(":memory:");
+  const { base, boite, fermer } = await demarrer(db);
+  try {
+    // Une adresse inconnue, sans lien de liste, ne reçoit rien.
+    await fetch(`${base}/api/connexion`, { method: "POST", ...json({ email: "inconnu@example.com" }) });
+    assert.equal(boite.filter((m) => m.a === "inconnu@example.com").length, 0);
+
+    // Eloïse crée sa liste et invite Mamie par e-mail.
+    const { cookie: eloise } = await seConnecter(base, boite);
+    await fetch(`${base}/api/moi`, { method: "PATCH", ...json({ prenom: "Eloïse" }, eloise) });
+    const noel = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Noël d'Eloïse" }, eloise) })).json();
+    const mamieContact = await (await fetch(`${base}/api/mes-contacts`, { method: "POST", ...json({ prenom: "Mamie", email: "mamie@example.com" }, eloise) })).json();
+    await fetch(`${base}/api/mes-listes/${noel.id}/invitations`, { method: "POST", ...json({ contacts: [mamieContact.id], de: "Eloïse" }, eloise) });
+
+    // Mamie, invitée, peut se connecter sans lien de liste : la liste d'Eloïse est dans ses « partagées ».
+    await fetch(`${base}/api/connexion`, { method: "POST", ...json({ email: "mamie@example.com" }) });
+    const jeton = boite.at(-1).texte.match(/jeton=([a-f0-9]{64})/)[1];
+    const r = await fetch(`${base}/connexion`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: `jeton=${jeton}`, redirect: "manual" });
+    const mamie = r.headers.get("set-cookie").split(";")[0];
+    const moiMamie = await (await fetch(`${base}/api/moi`, { headers: { Cookie: mamie } })).json();
+    assert.equal(moiMamie.prenom, null);
+    assert.deepEqual(moiMamie.partagees.map((l) => [l.titre, l.de]), [["Noël d'Eloïse", "Eloïse"]]);
+
+    // Dans l'autre sens : Mamie partage sa propre liste avec Eloïse, qui a déjà un compte.
+    const sienne = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Anniversaire de Mamie" }, mamie) })).json();
+    const eloiseContact = await (await fetch(`${base}/api/mes-contacts`, { method: "POST", ...json({ prenom: "Eloïse", email: EMAIL }, mamie) })).json();
+    await fetch(`${base}/api/mes-listes/${sienne.id}/invitations`, { method: "POST", ...json({ contacts: [eloiseContact.id], de: "Mamie" }, mamie) });
+    const moiEloise = await (await fetch(`${base}/api/moi`, { headers: { Cookie: eloise } })).json();
+    assert.deepEqual(moiEloise.partagees.map((l) => l.titre), ["Anniversaire de Mamie"]);
+    assert.deepEqual(moiEloise.listes.map((l) => l.titre), ["Noël d'Eloïse"]);
+
+    // Un proche venu du lien de la liste crée son compte et revient sur la liste.
+    const token = noel.lien.split("/l/")[1];
+    const cousin = await connecterProche(base, boite, "cousin@example.com", token, "Cousin");
+    assert.equal(cousin.redirection, `/l/${token}`);
+    const moiCousin = await (await fetch(`${base}/api/moi`, { headers: { Cookie: cousin.cookie } })).json();
+    assert.deepEqual(moiCousin.partagees.map((l) => l.titre), ["Noël d'Eloïse"]);
+
+    // Retirer une liste de ses « partagées ».
+    assert.equal((await fetch(`${base}/api/partagees/${noel.id}`, { method: "DELETE", headers: { Cookie: cousin.cookie } })).status, 200);
+    assert.equal((await (await fetch(`${base}/api/moi`, { headers: { Cookie: cousin.cookie } })).json()).partagees.length, 0);
+  } finally {
+    await fermer();
   }
 });

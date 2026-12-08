@@ -20,7 +20,7 @@ export function envoyerJson(res, status, corps, entetes = {}) {
 export function envoyerHtml(res, status, html, entetes = {}) {
   res.writeHead(status, {
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; form-action 'self'",
     ...ENTETES_SECURITE,
     ...entetes,
   });

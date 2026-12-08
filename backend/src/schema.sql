@@ -85,7 +85,17 @@ CREATE TABLE IF NOT EXISTS invitations (
   PRIMARY KEY (liste_id, contact_id)
 );
 
+-- Listes partagées avec un compte (« Partagées avec moi ») : ajoutées quand la personne ouvre le lien
+-- de la liste en étant connectée, ou quand elle a reçu une invitation à son adresse.
+CREATE TABLE IF NOT EXISTS acces (
+  liste_id   TEXT NOT NULL REFERENCES listes(id) ON DELETE CASCADE,
+  compte_id  TEXT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+  ajoute_le  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (liste_id, compte_id)
+);
+
 CREATE INDEX IF NOT EXISTS envies_liste_idx ON envies(liste_id);
 CREATE INDEX IF NOT EXISTS sections_liste_idx ON sections(liste_id);
 CREATE INDEX IF NOT EXISTS sessions_compte_idx ON sessions(compte_id);
 CREATE INDEX IF NOT EXISTS contacts_compte_idx ON contacts(compte_id);
+CREATE INDEX IF NOT EXISTS acces_compte_idx ON acces(compte_id);
