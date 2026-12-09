@@ -108,7 +108,8 @@
     addSection: function (nom) { return api("POST", "/api/mes-listes/" + listeId + "/sections", { nom: nom }).then(charger, echec); },
     removeSection: function (key) { return api("DELETE", "/api/mes-listes/" + listeId + "/sections/" + key).then(charger, echec); },
     setOrder: function (keys) { return api("PUT", "/api/mes-listes/" + listeId + "/ordre", { ordre: keys }).then(charger, echec); },
-    setWallpaper: function (id) { return api("PATCH", "/api/mes-listes/" + listeId, { fond: id }).catch(echec); }
+    setWallpaper: function (id) { return api("PATCH", "/api/mes-listes/" + listeId, { fond: id }).catch(echec); },
+    setDate: function (date) { return api("PATCH", "/api/mes-listes/" + listeId, { date_evenement: date || null }).then(charger, echec); }
   };
   function echec(e) {
     var msgs = {
@@ -513,14 +514,32 @@
       : "Aucune envie ne correspond.";
   }
 
-  function countdown() {
+  // Compte à rebours : vers la date de l'événement choisie pour la liste (« AAAA-MM-JJ »), sinon vers Noël.
+  var MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  function dateEnFrancais(d, avecAnnee) {
+    return (d.getDate() === 1 ? "1er" : d.getDate()) + " " + MOIS[d.getMonth()] + (avecAnnee ? " " + d.getFullYear() : "");
+  }
+  function countdown(dateEvt) {
     var now = new Date();
     var y = now.getFullYear();
-    var xmas = new Date(y, 11, 25);
     var today = new Date(y, now.getMonth(), now.getDate());
-    if (today > xmas) xmas = new Date(y + 1, 11, 25);
-    var n = Math.round((xmas - today) / 86400000);
-    $("days").textContent = n === 0 ? "Aujourd’hui" : n + (n > 1 ? " jours" : " jour");
+    var cible, libelle;
+    var m = typeof dateEvt === "string" && dateEvt.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      cible = new Date(+m[1], +m[2] - 1, +m[3]);
+      libelle = "avant le " + dateEnFrancais(cible, cible.getFullYear() !== y);
+    } else {
+      cible = new Date(y, 11, 25);
+      if (today > cible) cible = new Date(y + 1, 11, 25);
+      libelle = "avant Noël";
+    }
+    var n = Math.round((cible - today) / 86400000);
+    var avant = $("avant");
+    if (n === 0) { $("days").textContent = "C’est aujourd’hui !"; avant.textContent = ""; avant.hidden = true; return; }
+    avant.hidden = false;
+    if (n < 0) { $("days").textContent = "Le " + dateEnFrancais(cible, cible.getFullYear() !== y); avant.textContent = "est passé"; return; }
+    $("days").textContent = n + (n > 1 ? " jours" : " jour");
+    avant.textContent = libelle;
   }
 
   // ——— Chargement des données ———
@@ -528,6 +547,12 @@
     $("titre").textContent = d.titre;
     document.title = d.titre + " · Wishlist";
     applyWallpaper(d.fond);
+    countdown(d.date_evenement);
+    if (mode === "proprio") {
+      $("datebar").hidden = false;
+      if (document.activeElement !== $("dateevt")) $("dateevt").value = d.date_evenement || "";
+      $("datenoel").hidden = !d.date_evenement;
+    }
     sections = d.sections.map(function (s) { return { key: s.id, name: s.nom }; });
     items = d.envies.map(function (e, i) {
       return {
@@ -868,6 +893,13 @@
         var v = e.target.value;
         if (v.indexOf("l:") === 0) location.href = v.slice(2); else ouvrirListe(v, moi);
       });
+      // Date de l'événement : vide = compte à rebours vers Noël.
+      $("dateevt").addEventListener("change", function (e) {
+        var v = e.target.value;
+        if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+        if (listeId) store.setDate(v);
+      });
+      $("datenoel").addEventListener("click", function () { $("dateevt").value = ""; if (listeId) store.setDate(""); });
       $("nouvelleliste").addEventListener("click", function () { $("formliste").hidden = false; $("nomliste").focus(); });
       $("annulerliste").addEventListener("click", function () { $("formliste").hidden = true; $("nomliste").value = ""; });
       $("formliste").addEventListener("submit", function (e) {

@@ -38,7 +38,7 @@
     </div>
     <p class="owner" id="proprio" hidden></p>
     <div class="meta" id="meta" hidden>
-      <span><strong id="days">–</strong> avant le 25 décembre</span>
+      <span id="echeance"><strong id="days">–</strong> <span id="avant">avant Noël</span></span>
       <span><strong id="count">0</strong> envies</span>
       <span>Budget : <strong id="total">0 €</strong></span>
     </div>
@@ -50,6 +50,11 @@
     <div class="barrow">
       <select id="choixliste" aria-label="Choisir une liste" hidden></select>
       <button type="button" class="ghost small" id="nouvelleliste">+ Nouvelle liste</button>
+    </div>
+    <div class="barrow" id="datebar" hidden>
+      <label class="datelabel" for="dateevt">Date de l’événement</label>
+      <input type="date" id="dateevt" min="2000-01-01" max="2100-12-31">
+      <button type="button" class="ghost small" id="datenoel" hidden>Revenir à Noël</button>
     </div>
     <form id="formliste" class="barrow" hidden>
       <input type="text" id="nomliste" maxlength="120" placeholder="Nom de la liste (ex. Anniversaire de Léo)" aria-label="Nom de la nouvelle liste">

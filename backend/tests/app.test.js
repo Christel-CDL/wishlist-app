@@ -7,6 +7,7 @@ import { creerApp } from "../src/app.js";
 import { lireConfig } from "../src/config.js";
 import { ouvrirBase } from "../src/db.js";
 import { importerFirestore } from "../src/import.js";
+import { dateValide } from "../src/proprietaire.js";
 
 const EMAIL = "eloise@example.com";
 
@@ -665,4 +666,54 @@ test("changer de compte depuis une liste : l'adresse connectée est indiquée, l
   } finally {
     await fermer();
   }
+});
+
+test("date de l'événement : choisie par liste, vue par les proches, effaçable ; les dates impossibles sont refusées", async () => {
+  const db = ouvrirBase(":memory:");
+  // La colonne est ajoutée par migrer() sur une base existante.
+  assert.ok(db.prepare("PRAGMA table_info(listes)").all().some((c) => c.name === "date_evenement"));
+  const { base, boite, fermer } = await demarrer(db);
+  try {
+    const { cookie } = await seConnecter(base, boite);
+    const noel = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Noël" }, cookie) })).json();
+    const anniv = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Anniversaire" }, cookie) })).json();
+    const patch = (id, corps) => fetch(`${base}/api/mes-listes/${id}`, { method: "PATCH", ...json(corps, cookie) });
+    const detail = async (id) => (await fetch(`${base}/api/mes-listes/${id}`, { headers: { Cookie: cookie } })).json();
+    const publique = async (l) => (await fetch(`${base}/api/listes/${l.lien.split("/l/")[1]}`)).json();
+
+    // Par défaut, pas de date : la page compte vers Noël.
+    assert.equal((await detail(anniv.id)).date_evenement, null);
+    assert.equal((await publique(anniv)).date_evenement, null);
+
+    for (const mauvaise of ["2027-02-30", "14/03/2027", "2027-3-14", "demain", 20270314, "1999-12-31"]) {
+      assert.equal((await patch(anniv.id, { date_evenement: mauvaise })).status, 400, String(mauvaise));
+    }
+    assert.equal((await patch(anniv.id, { date_evenement: "2027-03-14" })).status, 200);
+    assert.equal((await detail(anniv.id)).date_evenement, "2027-03-14");
+    assert.equal((await publique(anniv)).date_evenement, "2027-03-14");
+    // Chaque liste a sa propre date.
+    assert.equal((await detail(noel.id)).date_evenement, null);
+    // Changer la date ne touche ni au titre ni au fond.
+    const d = await detail(anniv.id);
+    assert.equal(d.titre, "Anniversaire");
+    assert.equal(d.fond, "cream");
+
+    // null (ou vide) efface la date : retour au compte à rebours de Noël.
+    assert.equal((await patch(anniv.id, { date_evenement: null })).status, 200);
+    assert.equal((await detail(anniv.id)).date_evenement, null);
+    assert.equal((await patch(anniv.id, { date_evenement: "2027-03-14" })).status, 200);
+    assert.equal((await patch(anniv.id, { date_evenement: "" })).status, 200);
+    assert.equal((await detail(anniv.id)).date_evenement, null);
+  } finally {
+    await fermer();
+  }
+});
+
+test("date de l'événement : seules les vraies dates du calendrier passent", () => {
+  assert.equal(dateValide("2028-02-29"), "2028-02-29"); // année bissextile
+  assert.equal(dateValide("2027-02-29"), null);
+  assert.equal(dateValide("2027-12-25"), "2027-12-25");
+  assert.equal(dateValide("2027-13-01"), null);
+  assert.equal(dateValide("2027-00-10"), null);
+  assert.equal(dateValide(null), null);
 });

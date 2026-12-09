@@ -63,7 +63,7 @@ h1 {
   line-height: 1.02; margin: 0; letter-spacing: 0.005em; text-wrap: balance;
 }
 .meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.9rem; }
-.meta span { background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 12px; }
+.meta > span { background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 12px; }
 .meta strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .filters { display: flex; flex-direction: column; gap: 12px; }
@@ -299,6 +299,11 @@ body:not(.ro) section input, body:not(.ro) section select { -webkit-user-select:
 .panelbox { display: flex; flex-direction: column; gap: 10px; background: var(--surface); border-radius: 26px; padding: 16px; box-shadow: 0 5px 0 var(--shadow); }
 .panelbox p { margin: 0; }
 .barrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.datelabel { font-size: 0.85rem; color: var(--muted); }
+.barrow input[type="date"] {
+  font: inherit; font-size: 0.9rem; color: var(--ink); background: var(--bg); border: 1px solid var(--sep);
+  border-radius: 16px; padding: 7px 12px; min-width: 0;
+}
 .barrow input[type="text"], .barrow select {
   font: inherit; font-size: 0.9rem; color: var(--ink); background: var(--bg); border: 1px solid var(--sep);
   border-radius: 16px; padding: 9px 14px; min-width: 0; flex: 1 1 220px;

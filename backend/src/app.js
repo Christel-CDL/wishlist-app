@@ -79,7 +79,7 @@ export function creerApp({ db, trustProxy = false, config = lireConfig({}), envo
   const origineApp = new URL(config.appUrl).origin;
 
   const requeteListe = db.prepare(
-    "SELECT l.id, l.titre, l.fond, l.proprietaire_id, c.prenom AS de FROM listes l LEFT JOIN comptes c ON c.id = l.proprietaire_id WHERE l.share_token = ?"
+    "SELECT l.id, l.titre, l.fond, l.date_evenement, l.proprietaire_id, c.prenom AS de FROM listes l LEFT JOIN comptes c ON c.id = l.proprietaire_id WHERE l.share_token = ?"
   );
   const requeteMaListe = db.prepare("SELECT id FROM listes WHERE id = ? AND proprietaire_id = ?");
   const requeteEnvies = db.prepare(
@@ -258,6 +258,7 @@ ${formulaireDemande(depuisListe ? liste : null)}
         titre: liste.titre,
         de: liste.de ?? null, // prénom du propriétaire (jamais son adresse)
         fond: liste.fond ?? "cream",
+        date_evenement: liste.date_evenement ?? null, // AAAA-MM-JJ, ou null : compte à rebours vers Noël
         sections: requeteSections.all(liste.id),
         envies,
         connecte: Boolean(compte),

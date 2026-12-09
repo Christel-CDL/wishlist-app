@@ -64,13 +64,23 @@ export function validerEnvie(corps, partiel = false) {
   return v;
 }
 
+// Date d'événement « AAAA-MM-JJ » : renvoie la date si elle existe vraiment au calendrier (pas de 31 février), sinon null.
+export function dateValide(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const [a, m, j] = v.split("-").map(Number);
+  const d = new Date(Date.UTC(a, m - 1, j));
+  if (a < 2000 || a > 2100 || d.getUTCFullYear() !== a || d.getUTCMonth() !== m - 1 || d.getUTCDate() !== j) return null;
+  return v;
+}
+
 export function creerProprietaire({ db, config, publier = () => {}, lireAncienne = lireFirestore }) {
   const mesListes = db.prepare("SELECT id, titre, share_token FROM listes WHERE proprietaire_id = ? ORDER BY cree_le");
-  const maListe = db.prepare("SELECT id, titre, share_token, fond FROM listes WHERE id = ? AND proprietaire_id = ?");
+  const maListe = db.prepare("SELECT id, titre, share_token, fond, date_evenement FROM listes WHERE id = ? AND proprietaire_id = ?");
   const dejaImportee = db.prepare("SELECT 1 FROM listes WHERE proprietaire_id = ? AND origine = 'firebase'");
   const creerListe = db.prepare("INSERT INTO listes (id, titre, share_token, proprietaire_id) VALUES (?, ?, ?, ?)");
   const renommerListe = db.prepare("UPDATE listes SET titre = ? WHERE id = ?");
   const changerFond = db.prepare("UPDATE listes SET fond = ? WHERE id = ?");
+  const changerDate = db.prepare("UPDATE listes SET date_evenement = ? WHERE id = ?");
   const sectionsDe = db.prepare("SELECT id, nom, position FROM sections WHERE liste_id = ? ORDER BY position, nom");
   const sectionDeListe = db.prepare("SELECT id FROM sections WHERE id = ? AND liste_id = ?");
   const positionMax = db.prepare("SELECT COALESCE(MAX(position), -1) AS p FROM sections WHERE liste_id = ?");
@@ -162,11 +172,16 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
       return envoyerJson(res, 201, { id, titre, lien: lienPublic(token) });
     },
 
-    // PATCH { titre?, fond? }
+    // PATCH { titre?, fond?, date_evenement? } (date_evenement : « AAAA-MM-JJ », ou null pour revenir à Noël)
     modifierListe(res, compte, listeId, corps) {
       const liste = exigerListe(compte, listeId);
-      if (!("titre" in corps) && !("fond" in corps)) throw erreur(400, "rien_a_modifier");
+      if (!("titre" in corps) && !("fond" in corps) && !("date_evenement" in corps)) throw erreur(400, "rien_a_modifier");
       if ("fond" in corps && !FONDS.includes(corps.fond)) throw erreur(400, "fond_invalide");
+      let date = null;
+      if ("date_evenement" in corps && corps.date_evenement !== null && corps.date_evenement !== "") {
+        date = dateValide(corps.date_evenement);
+        if (!date) throw erreur(400, "date_invalide");
+      }
       let titre = null;
       if ("titre" in corps) {
         titre = String(corps.titre ?? "").trim();
@@ -174,6 +189,7 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
       }
       if (titre) renommerListe.run(titre, liste.id);
       if ("fond" in corps) changerFond.run(corps.fond, liste.id);
+      if ("date_evenement" in corps) changerDate.run(date, liste.id);
       publier(liste.id);
       return envoyerJson(res, 200, { ok: true });
     },
@@ -187,7 +203,8 @@ export function creerProprietaire({ db, config, publier = () => {}, lireAncienne
         if (p.email !== compte.email && !noms.has(p.email)) noms.set(p.email, p.prenom || p.email.split("@")[0]);
       }
       return envoyerJson(res, 200, {
-        id: liste.id, titre: liste.titre, fond: liste.fond ?? "cream", lien: lienPublic(liste.share_token),
+        id: liste.id, titre: liste.titre, fond: liste.fond ?? "cream", date_evenement: liste.date_evenement ?? null,
+        lien: lienPublic(liste.share_token),
         partagee_avec: [...noms.values()], sections: sectionsDe.all(liste.id), envies,
       });
     },
