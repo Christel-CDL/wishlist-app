@@ -737,20 +737,30 @@
   function bouton(classe, href, texte) {
     var a = document.createElement("a"); a.className = classe + " small"; a.href = href; a.textContent = texte; return a;
   }
+  // « Changer de compte » : déconnexion puis connexion depuis cette liste.
+  function changerDeCompte() {
+    var f = document.createElement("form"); f.method = "post"; f.action = "/deconnexion"; f.className = "inline";
+    var h = document.createElement("input"); h.type = "hidden"; h.name = "liste"; h.value = jeton;
+    var b = document.createElement("button"); b.type = "submit"; b.className = "ghost small"; b.textContent = "Changer de compte";
+    f.appendChild(h); f.appendChild(b);
+    return f;
+  }
   var etatBarre = "";
   function majBarreProche(d) {
-    visiteur = { connecte: !!d.connecte, proprietaire: !!d.proprietaire, prenom: d.prenom || null };
+    visiteur = { connecte: !!d.connecte, proprietaire: !!d.proprietaire, prenom: d.prenom || null, email: d.email || null };
     var etat = JSON.stringify(visiteur);
     if (etat === etatBarre) return; // inchangé : on ne redessine pas
     etatBarre = etat;
     var msg = $("guestmsg"), act = $("guestact");
     act.textContent = "";
     if (visiteur.proprietaire) {
-      msg.textContent = "C’est votre liste, telle que vos proches la voient. Ce qu’ils ont déjà pris vous reste caché.";
+      msg.textContent = "Vous êtes connecté(e) avec " + d.email + ", le compte propriétaire de cette liste : vous la voyez telle que vos proches la voient, sans ce qu’ils ont déjà pris. Ce n’est pas vous ? Changez de compte.";
       act.appendChild(bouton("ghost", "/", "← Modifier ma liste"));
+      act.appendChild(changerDeCompte());
     } else if (visiteur.connecte) {
-      msg.textContent = "Bonjour" + (visiteur.prenom ? " " + visiteur.prenom : "") + " ! Cochez « Je le prends » sur ce que vous offrez : les autres le voient aussitôt, sans doublon.";
+      msg.textContent = "Bonjour" + (visiteur.prenom ? " " + visiteur.prenom : "") + " (" + d.email + ") ! Cochez « Je le prends » sur ce que vous offrez : les autres le voient aussitôt, sans doublon.";
       act.appendChild(bouton("ghost", "/", "← Toutes mes listes"));
+      act.appendChild(changerDeCompte());
       $("profil").hidden = !!visiteur.prenom;
     } else {
       msg.textContent = "Vous consultez cette liste. Pour réserver un cadeau (« Je le prends »), connectez-vous ou créez votre compte gratuit : vous retrouverez toutes les listes partagées avec vous au même endroit.";

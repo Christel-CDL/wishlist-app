@@ -183,7 +183,7 @@ ${formulaireDemande(depuisListe ? liste : null)}
     }
     if (chemin === "/deconnexion" && methode === "POST") {
       exigerMemeOrigine(req);
-      return auth.deconnecterFormulaire(req, res);
+      return auth.deconnecterFormulaire(req, res, await lireCorps(req));
     }
     if (chemin === "/api/deconnexion" && methode === "POST") {
       exigerJsonMemeOrigine(req);
@@ -262,6 +262,7 @@ ${formulaireDemande(depuisListe ? liste : null)}
         envies,
         connecte: Boolean(compte),
         prenom: compte?.prenom ?? null,
+        email: compte?.email ?? null, // adresse du compte connecté (la sienne), pour savoir avec quel compte on est
         proprietaire,
       });
     }

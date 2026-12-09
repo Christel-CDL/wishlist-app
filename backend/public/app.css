@@ -363,3 +363,4 @@ a.ghost { font-weight: 500; color: var(--ink); border: 1px solid var(--sep); bor
 /* À qui appartient la liste / avec qui elle est partagée */
 .owner { margin: 4px 0 0; font-weight: 600; font-size: 0.95rem; }
 .pillbtn.signed.nom { letter-spacing: normal; }
+form.inline { display: inline; margin: 0; padding: 0; background: none; border: 0; }

@@ -637,3 +637,32 @@ test("on sait à qui appartient la liste et avec qui elle est partagée ; on ne 
     await fermer();
   }
 });
+
+test("changer de compte depuis une liste : l'adresse connectée est indiquée, la déconnexion ramène à la connexion de la liste", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    const { cookie } = await seConnecter(base, boite);
+    const liste = await (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre: "Anniversaire" }, cookie) })).json();
+    const token = liste.lien.split("/l/")[1];
+    const vue = await (await fetch(`${base}/api/listes/${token}`, { headers: { Cookie: cookie } })).json();
+    assert.equal(vue.proprietaire, true);
+    assert.equal(vue.email, EMAIL);
+    assert.equal((await (await fetch(`${base}/api/listes/${token}`)).json()).email, null);
+
+    const sortie = await fetch(`${base}/deconnexion`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
+      body: `liste=${token}`,
+      redirect: "manual",
+    });
+    assert.equal(sortie.status, 303);
+    assert.equal(sortie.headers.get("location"), `/?liste=${token}`);
+    assert.equal((await fetch(`${base}/api/moi`, { headers: { Cookie: cookie } })).status, 401);
+    // Sans liste, retour à l'accueil (bouton de déconnexion habituel, formulaire vide).
+    const { cookie: c2 } = await seConnecter(base, boite);
+    const simple = await fetch(`${base}/deconnexion`, { method: "POST", headers: { Cookie: c2 }, redirect: "manual" });
+    assert.equal(simple.headers.get("location"), "/");
+  } finally {
+    await fermer();
+  }
+});
