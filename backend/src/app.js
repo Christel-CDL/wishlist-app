@@ -202,6 +202,7 @@ ${formulaireDemande(depuisListe ? liste : null)}
       exigerJsonMemeOrigine(req);
       return proprio.oublierPartagee(res, compte, m[1]);
     }
+    if (chemin === "/api/mes-invitations" && methode === "GET") return invitations.suivi(res, exigerCompte(req));
     if (chemin === "/api/mes-contacts" || chemin.startsWith("/api/mes-contacts/")) {
       const compte = exigerCompte(req);
       if (methode !== "GET") exigerJsonMemeOrigine(req);

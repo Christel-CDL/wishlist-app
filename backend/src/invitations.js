@@ -20,6 +20,12 @@ export function creerInvitations({ db, config, envoyerEmail }) {
   const contactDe = db.prepare("SELECT id, prenom, email FROM contacts WHERE id = ? AND compte_id = ?");
   const maListe = db.prepare("SELECT id, titre, share_token FROM listes WHERE id = ? AND proprietaire_id = ?");
   const invitationsDe = db.prepare("SELECT contact_id, envoyee_le, nombre FROM invitations WHERE liste_id = ?");
+  // Suivi de toutes les listes du propriétaire : qui a reçu quelle liste, et quand.
+  const toutesInvitations = db.prepare(
+    `SELECT i.liste_id, i.contact_id, i.envoyee_le, i.nombre
+       FROM invitations i JOIN listes l ON l.id = i.liste_id
+      WHERE l.proprietaire_id = ?`
+  );
   const noterInvitation = db.prepare(
     `INSERT INTO invitations (liste_id, contact_id, envoyee_le) VALUES (?, ?, ?)
      ON CONFLICT (liste_id, contact_id) DO UPDATE SET envoyee_le = excluded.envoyee_le, nombre = nombre + 1`
@@ -79,6 +85,11 @@ export function creerInvitations({ db, config, envoyerEmail }) {
     supprimer(res, compte, contactId) {
       if (supprimerContact.run(contactId, compte.id).changes !== 1) throw erreur(404, "introuvable");
       return envoyerJson(res, 200, { ok: true });
+    },
+
+    // GET /api/mes-invitations : suivi des envois pour toutes mes listes
+    suivi(res, compte) {
+      return envoyerJson(res, 200, { invitations: toutesInvitations.all(compte.id) });
     },
 
     // GET /api/mes-listes/:id/invitations

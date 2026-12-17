@@ -717,3 +717,37 @@ test("date de l'événement : seules les vraies dates du calendrier passent", ()
   assert.equal(dateValide("2027-00-10"), null);
   assert.equal(dateValide(null), null);
 });
+
+test("suivi des envois : quelle liste a été envoyée à quel contact, pour toutes mes listes", async () => {
+  const { base, boite, fermer } = await demarrer(ouvrirBase(":memory:"));
+  try {
+    assert.equal((await fetch(`${base}/api/mes-invitations`)).status, 401);
+    const { cookie } = await seConnecter(base, boite);
+    const creer = async (titre, c = cookie) => (await fetch(`${base}/api/mes-listes`, { method: "POST", ...json({ titre }, c) })).json();
+    const noel = await creer("Noël");
+    const anniv = await creer("Anniversaire");
+    const contact = async (prenom, email) => (await fetch(`${base}/api/mes-contacts`, { method: "POST", ...json({ prenom, email }, cookie) })).json();
+    const mamie = await contact("Mamie", "mamie@example.com");
+    const paul = await contact("Paul", "paul@example.com");
+    const envoyer = (liste, ids) => fetch(`${base}/api/mes-listes/${liste.id}/invitations`, { method: "POST", ...json({ contacts: ids, de: "Eloïse" }, cookie) });
+    const suivi = async (c = cookie) => (await (await fetch(`${base}/api/mes-invitations`, { headers: { Cookie: c } })).json()).invitations;
+
+    assert.deepEqual(await suivi(), []);
+    assert.equal((await envoyer(noel, [mamie.id, paul.id])).status, 200);
+    assert.equal((await envoyer(anniv, [mamie.id])).status, 200);
+    assert.equal((await envoyer(anniv, [mamie.id])).status, 200);
+
+    const cle = (i) => `${i.liste_id === noel.id ? "Noël" : "Anniversaire"}:${i.contact_id === mamie.id ? "Mamie" : "Paul"}:${i.nombre}`;
+    assert.deepEqual((await suivi()).map(cle).sort(), ["Anniversaire:Mamie:2", "Noël:Mamie:1", "Noël:Paul:1"]);
+    for (const i of await suivi()) assert.ok(!Number.isNaN(Date.parse(i.envoyee_le)));
+
+    // Un autre compte ne voit pas mes envois, et je ne vois pas les siens.
+    const token = noel.lien.split("/l/")[1];
+    const papi = await connecterProche(base, boite, "papi@example.com", token, "Papi");
+    assert.deepEqual(await suivi(papi.cookie), []);
+    await creer("Liste de Papi", papi.cookie);
+    assert.equal((await suivi()).length, 3);
+  } finally {
+    await fermer();
+  }
+});
