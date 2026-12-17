@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#FFF6E8">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Wishlist">
@@ -137,18 +137,25 @@
 <div class="modal" id="partage" hidden>
   <div class="modal-card sharecard" role="dialog" aria-modal="true" aria-labelledby="pt-title">
     <div class="sharehead">
-      <h2 id="pt-title">Partager la liste</h2>
+      <h2 id="pt-title">Partager</h2>
       <button type="button" class="ghost small" id="pt-fermer" aria-label="Fermer">✕</button>
     </div>
 
-    <div class="sharelink">
-      <input type="text" id="pt-lien" readonly aria-label="Lien de la liste">
-      <button type="button" class="ghost small" id="pt-copier">Copier</button>
-      <button type="button" class="ghost small" id="pt-autre" hidden>Autre appli…</button>
+    <div class="sharebody" id="pt-corps">
+    <div class="sharepick" id="pt-choix" hidden>
+      <label class="sharelabel" for="pt-liste">Liste à partager</label>
+      <select id="pt-liste"></select>
+    </div>
+
+    <div class="sharemot">
+    <label class="sharelabel" for="pt-de">De la part de</label>
+    <input type="text" id="pt-de" maxlength="40" placeholder="Votre prénom (ex. Eloïse)">
+    <label class="sharelabel" for="pt-mot">Petit mot (facultatif)</label>
+    <textarea id="pt-mot" maxlength="500" rows="3" placeholder="Ex. Voici mes idées pour Noël !"></textarea>
     </div>
 
     <h3>Inviter par e-mail</h3>
-    <p class="sharehint">Cochez les proches à inviter. Ils reçoivent le lien par e-mail ; s'ils répondent, la réponse arrive dans votre boîte.</p>
+    <p class="sharehint">Cochez les proches à qui envoyer cette liste. Sous chaque nom : les listes déjà envoyées (✓) ou pas encore. S'ils répondent à l'e-mail, la réponse arrive dans votre boîte.</p>
     <ul class="contacts" id="pt-contacts"></ul>
     <p class="sharehint" id="pt-vide">Votre carnet est vide : ajoutez un premier contact.</p>
 
@@ -160,13 +167,19 @@
       <button type="button" class="ghost small" id="pt-annuler">Annuler</button>
     </form>
 
-    <label class="sharelabel" for="pt-de">De la part de</label>
-    <input type="text" id="pt-de" maxlength="40" placeholder="Votre prénom (ex. Eloïse)">
-    <label class="sharelabel" for="pt-mot">Petit mot (facultatif)</label>
-    <textarea id="pt-mot" maxlength="500" rows="2" placeholder="Ex. Voici mes idées pour Noël !"></textarea>
+    <h3>Ou partager le lien</h3>
+    <div class="sharelink">
+      <input type="text" id="pt-lien" readonly aria-label="Lien de la liste">
+      <button type="button" class="ghost small" id="pt-copier">Copier</button>
+      <button type="button" class="ghost small" id="pt-autre" hidden>Autre appli…</button>
+    </div>
+    </div>
 
-    <p class="sharemsg" id="pt-msg" role="status"></p>
-    <button type="button" class="add" id="pt-envoyer" disabled>Envoyer l’invitation</button>
+    <!-- Toujours visible en bas, au-dessus de la barre du téléphone -->
+    <div class="sharefoot">
+      <p class="sharemsg" id="pt-msg" role="status"></p>
+      <button type="button" class="add" id="pt-envoyer" disabled>Envoyer l’invitation</button>
+    </div>
   </div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>

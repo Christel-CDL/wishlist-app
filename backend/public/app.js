@@ -615,8 +615,17 @@
 
   // ——— Partager (propriétaire) : lien + carnet de contacts + invitations par e-mail ———
   var carnet = [];        // contacts du propriétaire
-  var invites = {};       // contact_id → { envoyee_le, nombre } pour la liste affichée
+  var envois = [];        // suivi : { liste_id, contact_id, envoyee_le, nombre } pour toutes mes listes
+  var ptListe = null;     // liste choisie dans le panneau (par défaut, celle affichée)
   var partageBranche = false;
+
+  function mesListesPartage() { return (moiCourant && moiCourant.listes) || []; }
+  function listePartage() {
+    return mesListesPartage().filter(function (l) { return l.id === ptListe; })[0] || { id: ptListe, titre: $("titre").textContent, lien: lienPartage };
+  }
+  function envoiDe(contactId, listeIdVoulue) {
+    return envois.filter(function (i) { return i.contact_id === contactId && i.liste_id === listeIdVoulue; })[0];
+  }
 
   function dateCourte(iso) {
     var d = new Date(iso);
@@ -628,15 +637,18 @@
   }
   function majBoutonEnvoi() {
     var n = cochesPartage().length, b = $("pt-envoyer");
+    var titre = listePartage().titre || "la liste";
     b.disabled = n === 0;
-    b.textContent = n > 1 ? "Envoyer les " + n + " invitations" : "Envoyer l’invitation";
+    b.textContent = n === 0 ? "Cochez au moins un proche"
+      : "Envoyer « " + titre + " » à " + (n > 1 ? n + " proches" : "1 proche");
   }
   function dessinerContacts(cochesAvant) {
     var ul = $("pt-contacts");
     ul.textContent = "";
     $("pt-vide").hidden = carnet.length > 0;
+    var listes = mesListesPartage();
     carnet.forEach(function (c) {
-      var inv = invites[c.id];
+      var inv = envoiDe(c.id, ptListe);
       var li = document.createElement("li");
       var lab = document.createElement("label");
       var cb = document.createElement("input"); cb.type = "checkbox"; cb.value = c.id; cb.setAttribute("aria-label", "Inviter " + c.prenom);
@@ -648,9 +660,10 @@
       var mail = document.createElement("span"); mail.className = "cmail"; mail.textContent = c.email;
       var etat = document.createElement("span"); etat.className = "cetat" + (inv ? " ok" : "");
       etat.textContent = inv
-        ? "Invité(e) le " + dateCourte(inv.envoyee_le) + (inv.nombre > 1 ? " (" + inv.nombre + " envois)" : "")
-        : "Pas encore invité(e)";
-      info.appendChild(nom); info.appendChild(mail); info.appendChild(etat);
+        ? "« " + listePartage().titre + " » envoyée le " + dateCourte(inv.envoyee_le) + (inv.nombre > 1 ? " (" + inv.nombre + " envois)" : "")
+        : "« " + listePartage().titre + " » pas encore envoyée";
+      info.appendChild(nom); info.appendChild(mail);
+      if (listes.length < 2) info.appendChild(etat); // avec plusieurs listes, les pastilles disent la même chose
       lab.appendChild(cb); lab.appendChild(info);
       var del = document.createElement("button"); del.type = "button"; del.className = "csuppr";
       del.textContent = "✕"; del.setAttribute("aria-label", "Retirer " + c.prenom + " du carnet"); del.title = "Retirer du carnet";
@@ -658,30 +671,62 @@
         if (!confirm("Retirer " + c.prenom + " (" + c.email + ") de votre carnet ?")) return;
         api("DELETE", "/api/mes-contacts/" + c.id).then(function () {
           carnet = carnet.filter(function (x) { return x.id !== c.id; });
-          delete invites[c.id];
+          envois = envois.filter(function (i) { return i.contact_id !== c.id; });
           dessinerContacts(cochesPartage()); majBoutonEnvoi();
         }, function () { ptMessage("Suppression impossible pour l’instant.", true); });
       });
       li.appendChild(lab); li.appendChild(del);
+      // Suivi de toutes mes listes pour ce contact (seulement si j'en ai plusieurs).
+      if (listes.length > 1) {
+        var chips = document.createElement("div"); chips.className = "cchips";
+        listes.forEach(function (l) {
+          var e = envoiDe(c.id, l.id);
+          var chip = document.createElement("button"); chip.type = "button";
+          chip.className = "cchip" + (e ? " ok" : "") + (l.id === ptListe ? " sel" : "");
+          chip.textContent = l.titre + (e ? " ✓ " + dateCourte(e.envoyee_le) : " : pas envoyée");
+          chip.title = "Choisir la liste « " + l.titre + " »";
+          chip.addEventListener("click", function () { choisirListePartage(l.id); });
+          chips.appendChild(chip);
+        });
+        li.appendChild(chips);
+      }
       ul.appendChild(li);
     });
     majBoutonEnvoi();
   }
-  function lireInvitations(liste) {
-    invites = {};
-    (liste || []).forEach(function (i) { invites[i.contact_id] = i; });
+  // Remplace le suivi d'une liste par celui que renvoie le serveur après un envoi.
+  function majEnvoisListe(id, liste) {
+    envois = envois.filter(function (i) { return i.liste_id !== id; })
+      .concat((liste || []).map(function (i) { return { liste_id: id, contact_id: i.contact_id, envoyee_le: i.envoyee_le, nombre: i.nombre }; }));
+  }
+
+  // Choisir la liste à partager : lien, état de chaque contact et cases cochées suivent ce choix.
+  function choisirListePartage(id) {
+    ptListe = id;
+    $("pt-liste").value = id;
+    $("pt-lien").value = listePartage().lien || "";
+    ptMessage("");
+    dessinerContacts();
   }
 
   function ouvrirPartage() {
     var modal = $("partage");
-    $("pt-title").textContent = "Partager « " + ($("titre").textContent || "la liste") + " »";
-    $("pt-lien").value = lienPartage;
+    ptListe = listeId;
+    var sel = $("pt-liste"), listes = mesListesPartage();
+    sel.textContent = "";
+    listes.forEach(function (l) {
+      var op = document.createElement("option"); op.value = l.id; op.textContent = l.titre; sel.appendChild(op);
+    });
+    $("pt-choix").hidden = listes.length < 2;
+    sel.value = ptListe;
+    $("pt-lien").value = listePartage().lien || lienPartage;
     $("pt-de").value = lire("wl_signature", "") || (moiCourant && moiCourant.prenom) || "";
     ptMessage("");
     modal.hidden = false;
-    $("pt-copier").focus();
-    Promise.all([api("GET", "/api/mes-contacts"), api("GET", "/api/mes-listes/" + listeId + "/invitations")]).then(function (r) {
-      carnet = r[0].contacts; lireInvitations(r[1].invitations);
+    $("pt-corps").scrollTop = 0;
+    $("pt-fermer").focus();
+    Promise.all([api("GET", "/api/mes-contacts"), api("GET", "/api/mes-invitations")]).then(function (r) {
+      carnet = r[0].contacts; envois = r[1].invitations;
       dessinerContacts();
     }, function () { ptMessage("Impossible de charger vos contacts pour l’instant.", true); });
   }
@@ -695,11 +740,27 @@
     modal.addEventListener("click", function (e) { if (e.target === modal) fermer(); });
     document.addEventListener("keydown", function (e) { if (!modal.hidden && e.key === "Escape") fermer(); });
 
-    $("pt-copier").addEventListener("click", function () { copier(lienPartage); });
+    $("pt-copier").addEventListener("click", function () { copier(listePartage().lien || lienPartage); });
     if (navigator.share) {
       $("pt-autre").hidden = false;
-      $("pt-autre").addEventListener("click", partager);
+      $("pt-autre").addEventListener("click", function () {
+        var l = listePartage();
+        navigator.share({ title: l.titre, text: l.titre, url: l.lien }).catch(function (e) { if (!e || e.name !== "AbortError") copier(l.lien); });
+      });
     }
+    $("pt-liste").addEventListener("change", function (e) { choisirListePartage(e.target.value); });
+    // Téléphone : le clavier réduit l'écran ; on fait défiler le panneau pour garder le champ touché visible.
+    function montrerChamp() {
+      var el = document.activeElement, corps = $("pt-corps");
+      if (modal.hidden || !el || !corps.contains(el) || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      var r = el.getBoundingClientRect(), z = corps.getBoundingClientRect();
+      if (r.top < z.top + 8 || r.bottom > z.bottom - 8) corps.scrollTop += r.top - z.top - Math.max(8, (z.height - r.height) / 2);
+    }
+    ["pt-de", "pt-mot", "pt-prenom", "pt-email"].forEach(function (id) {
+      $(id).addEventListener("focus", function () { montrerChamp(); setTimeout(montrerChamp, 350); });
+    });
+    window.addEventListener("resize", montrerChamp);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", montrerChamp);
 
     var form = $("pt-form");
     $("pt-ajouter").addEventListener("click", function () { form.hidden = false; $("pt-ajouter").hidden = true; $("pt-prenom").focus(); });
@@ -729,14 +790,15 @@
       var ids = cochesPartage();
       var de = $("pt-de").value.trim();
       if (!ids.length) return;
-      if (!de) { $("pt-de").focus(); ptMessage("Indiquez votre prénom : il apparaît dans l’e-mail.", true); return; }
+      if (!de) { $("pt-de").focus(); ptMessage("Indiquez votre prénom (« De la part de ») : il apparaît dans l’e-mail.", true); return; }
       if (ids.length > 20) { ptMessage("20 invitations au maximum par envoi.", true); return; }
       ecrire("wl_signature", de.slice(0, 40));
       var b = $("pt-envoyer"); b.disabled = true; b.textContent = "Envoi en cours…";
       ptMessage("");
-      api("POST", "/api/mes-listes/" + listeId + "/invitations", { contacts: ids, de: de, message: $("pt-mot").value }).then(function (r) {
-        lireInvitations(r.invitations);
-        charger(); // met à jour « partagée avec … » sous le titre
+      var cible = ptListe;
+      api("POST", "/api/mes-listes/" + cible + "/invitations", { contacts: ids, de: de, message: $("pt-mot").value }).then(function (r) {
+        majEnvoisListe(cible, r.invitations);
+        if (cible === listeId) charger(); // met à jour « partagée avec … » sous le titre
         dessinerContacts(r.echecs);
         var n = r.envoyes.length;
         if (r.echecs.length) {
