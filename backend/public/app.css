@@ -337,7 +337,7 @@ li.recue .name { color: var(--muted); text-decoration: line-through; }
   display: flex; flex-direction: column; gap: 10px; padding: 4px 20px 14px;
 }
 .sharefoot {
-  flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 20px 16px;
+  flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 16px 14px;
   border-top: 1px solid var(--line); background: var(--glass-sheet);
 }
 .sharepick, .sharemot { display: flex; flex-direction: column; gap: 6px; }
@@ -389,8 +389,9 @@ li.recue .name { color: var(--muted); text-decoration: line-through; }
 .contactform input { flex: 1 1 160px; }
 .sharecard .sharemsg { margin: 0; font-size: 0.88rem; min-height: 1.2em; }
 .sharemsg.erreur { color: var(--accent); }
+.sharefoot .sharemsg:empty { display: none; }
 #pt-ajouter { align-self: flex-start; }
-#pt-envoyer { align-self: stretch; padding: 13px 18px; }
+#pt-envoyer { align-self: stretch; padding: 12px 14px; line-height: 1.25; }
 
 /* Listes partagées avec moi (accueil) et barre des proches */
 .partagees { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }

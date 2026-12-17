@@ -749,13 +749,18 @@
       });
     }
     $("pt-liste").addEventListener("change", function (e) { choisirListePartage(e.target.value); });
-    // Téléphone : le clavier cache le bas de l'écran ; on fait remonter le champ touché.
+    // Téléphone : le clavier réduit l'écran ; on fait défiler le panneau pour garder le champ touché visible.
+    function montrerChamp() {
+      var el = document.activeElement, corps = $("pt-corps");
+      if (modal.hidden || !el || !corps.contains(el) || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      var r = el.getBoundingClientRect(), z = corps.getBoundingClientRect();
+      if (r.top < z.top + 8 || r.bottom > z.bottom - 8) corps.scrollTop += r.top - z.top - Math.max(8, (z.height - r.height) / 2);
+    }
     ["pt-de", "pt-mot", "pt-prenom", "pt-email"].forEach(function (id) {
-      $(id).addEventListener("focus", function () {
-        var el = $(id);
-        setTimeout(function () { if (el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 300);
-      });
+      $(id).addEventListener("focus", function () { montrerChamp(); setTimeout(montrerChamp, 350); });
     });
+    window.addEventListener("resize", montrerChamp);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", montrerChamp);
 
     var form = $("pt-form");
     $("pt-ajouter").addEventListener("click", function () { form.hidden = false; $("pt-ajouter").hidden = true; $("pt-prenom").focus(); });
